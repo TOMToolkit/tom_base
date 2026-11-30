@@ -1,4 +1,6 @@
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from guardian.conf import settings as guardian_settings
 
 from tom_targets.base_models import GLOBAL_TARGET_FIELDS, NON_SIDEREAL_FIELDS, SIDEREAL_FIELDS
 from tom_targets.models import Target
@@ -15,6 +17,16 @@ TARGET_TYPE_FIELDS = {
     Target.SIDEREAL: SIDEREAL_FIELDS,
     Target.NON_SIDEREAL: NON_SIDEREAL_FIELDS,
 }
+
+
+def get_target_preferences(user=None):
+    if user and user.is_authenticated:
+        return getattr(user, 'preferences', None)
+
+    anonymous_user = get_user_model().objects.filter(
+        username=guardian_settings.ANONYMOUS_USER_NAME
+    ).first()
+    return getattr(anonymous_user, 'preferences', None)
 
 
 def target_columns(target_type=None):
@@ -46,9 +58,8 @@ def default_target_columns(target_type=None):
 
 def get_target_list_columns(user=None, target_type=None):
     target_type = target_type or settings.TARGET_TYPE
-    stored_columns = None
-    if user and user.is_authenticated and user.preferences.target_list_columns is not None:
-        stored_columns = user.preferences.target_list_columns
+    preferences = get_target_preferences(user)
+    stored_columns = preferences.target_list_columns if preferences else None
 
     if stored_columns:
         columns = stored_columns.get(target_type, default_target_columns(target_type))

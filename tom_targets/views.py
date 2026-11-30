@@ -60,7 +60,9 @@ from tom_targets.utils import import_targets, export_targets
 from tom_observations.utils import get_sidereal_visibility
 from tom_targets.seed import seed_messier_targets
 from tom_targets.tables import TargetTable, TargetGroupTable
-from tom_targets.column_utils import get_target_list_columns, target_column_option_columns, target_columns
+from tom_targets.column_utils import (
+    get_target_list_columns, get_target_preferences, target_column_option_columns, target_columns
+)
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
@@ -90,7 +92,7 @@ class TargetListView(HTMXTableViewMixin, FilterView):
         if target_type in target_types:
             return target_type
 
-        preferences = getattr(self.request.user, 'preferences', None)
+        preferences = get_target_preferences(self.request.user)
         preferred_type = getattr(preferences, 'default_target_type', Target.SIDEREAL)
         return preferred_type if preferred_type in target_types else Target.SIDEREAL
 
