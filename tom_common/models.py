@@ -5,6 +5,10 @@ from django.db import models
 from django.conf import settings
 
 
+def default_target_type():
+    return settings.TARGET_TYPE
+
+
 class Profile(models.Model):
     """Profile model for a TOMToolkit User."""
     user = models.OneToOneField(User, on_delete=models.CASCADE)
@@ -25,7 +29,7 @@ class Preferences(models.Model):
     default_target_type = models.CharField(
         max_length=20,
         choices=(('SIDEREAL', 'Sidereal'), ('NON_SIDEREAL', 'Nonsidereal')),
-        default=settings.TARGET_TYPE,
+        default=default_target_type,
     )
 
     def __str__(self) -> str:

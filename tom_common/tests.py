@@ -108,6 +108,15 @@ class TestCommonViews(TestCase):
         self.assertEqual(response.status_code, 200)
 
 
+class TestPreferencesDefaultTargetType(TestCase):
+    def test_default_and_migrations_follow_settings(self):
+        for target_type in ('SIDEREAL', 'NON_SIDEREAL'):
+            with self.subTest(target_type=target_type), override_settings(TARGET_TYPE=target_type):
+                user = User.objects.create(username=target_type)
+                self.assertEqual(user.preferences.default_target_type, target_type)
+                call_command('makemigrations', 'tom_common', check=True, dry_run=True, verbosity=0)
+
+
 class TestBootstrap4Overrides(TestCase):
     def setUp(self):
         # Set up a dataset for pagination.
