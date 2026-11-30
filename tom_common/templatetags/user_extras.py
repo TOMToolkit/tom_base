@@ -188,8 +188,10 @@ def preferences_data(user):
     nonsidereal_labels = dict(nonsidereal_options)
     selected_sidereal = [(column, sidereal_labels[column]) for column in get_target_list_columns(user, 'SIDEREAL')
                          if column in sidereal_labels]
-    selected_nonsidereal = [(column, nonsidereal_labels[column]) for column in get_target_list_columns(user, 'NON_SIDEREAL')
-                            if column in nonsidereal_labels]
+    selected_nonsidereal = [
+        (column, nonsidereal_labels[column]) for column in get_target_list_columns(user, 'NON_SIDEREAL')
+        if column in nonsidereal_labels
+    ]
     return {
         'user': user,
         'preferences': preferences,
