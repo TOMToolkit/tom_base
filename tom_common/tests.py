@@ -37,7 +37,7 @@ from django.test.runner import DiscoverRunner
 from django.utils import timezone
 
 from tom_common.middleware import ExternalServiceMiddleware
-from tom_common.models import Preferences, Profile
+from tom_common.models import Profile
 from tom_common import encryption
 from tom_common.encryption import (
     ClearableEncryptedInput,
