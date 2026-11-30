@@ -22,10 +22,6 @@ class Profile(models.Model):
         return f'{self.user.username} Profile'
 
 
-def default_target_type():
-    return settings.TARGET_TYPE
-
-
 class Preferences(models.Model):
     """User-specific preferences for the TOMToolkit."""
     user = models.OneToOneField(User, on_delete=models.CASCADE)
