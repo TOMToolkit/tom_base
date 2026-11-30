@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from django.contrib.auth.models import User
 from django.db import models
+from django.conf import settings
 
 
 class Profile(models.Model):
@@ -24,7 +25,7 @@ class Preferences(models.Model):
     default_target_type = models.CharField(
         max_length=20,
         choices=(('SIDEREAL', 'Sidereal'), ('NON_SIDEREAL', 'Nonsidereal')),
-        default='SIDEREAL',
+        default=settings.TARGET_TYPE,
     )
 
     def __str__(self) -> str:

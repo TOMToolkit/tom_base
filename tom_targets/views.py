@@ -115,7 +115,7 @@ class TargetListView(HTMXTableViewMixin, FilterView):
             raise PermissionDenied
         target_type = request.POST.get('type')
         if target_type not in {target_type for target_type, _ in Target.TARGET_TYPES}:
-            target_type = Target.SIDEREAL
+            target_type = settings.TARGET_TYPE
         selected_columns = [
             column for column in request.POST.getlist('columns')
             if column in [*target_columns(target_type), 'observations', 'saved_data']

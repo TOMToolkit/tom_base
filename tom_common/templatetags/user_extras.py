@@ -17,6 +17,7 @@ from tom_targets.column_utils import get_target_list_columns, split_column_optio
 from django.forms.models import model_to_dict
 from django.apps import apps
 from django.utils.module_loading import import_string
+from django.conf import settings
 
 register = template.Library()
 logger = logging.getLogger(__name__)
@@ -196,7 +197,7 @@ def preferences_data(user):
         'user': user,
         'preferences': preferences,
         'default_target_type': (preferences.get_default_target_type_display()
-                                if preferences else 'Sidereal'),
+                                if preferences else settings.TARGET_TYPE),
         'sidereal_column_columns': split_column_options(selected_sidereal),
         'nonsidereal_column_columns': split_column_options(selected_nonsidereal),
     }
