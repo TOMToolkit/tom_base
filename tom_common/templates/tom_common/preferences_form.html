@@ -6,7 +6,22 @@
 <form method="POST">
     <h4 style="margin: 2rem 0 1rem 0;">Target Table Preferences</h4>
     {% csrf_token %}
+    <fieldset class="mb-4">
+        <legend class="form-label">{{ form.default_target_type.label }}</legend>
+        {{ form.default_target_type.errors }}
+        <div class="row gx-2 w-50">
+            <div class="col-md-6">
+                {% for radio in form.default_target_type %}
+                <div class="form-check">
+                    {{ radio.tag }}
+                    <label class="form-check-label" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </fieldset>
     {% for field in form %}
+    {% if field.name != 'default_target_type' %}
     <fieldset class="mb-4">
         <legend class="form-label">{{ field.label }}</legend>
         {{ field.errors }}
@@ -22,6 +37,7 @@
             {% endfor %}
         </div>
     </fieldset>
+    {% endif %}
     {% endfor %}
     <div class="mt-3">
         {% bootstrap_button "Save" button_type="submit" button_class="btn btn-primary" %}

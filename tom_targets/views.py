@@ -86,8 +86,13 @@ class TargetListView(HTMXTableViewMixin, FilterView):
     def get_active_target_type(self):
         """Return the target type selected by the tabs or configured as the default."""
         target_types = {target_type for target_type, _ in Target.TARGET_TYPES}
-        target_type = self.request.GET.get('type') or Target.SIDEREAL
-        return target_type if target_type in target_types else Target.SIDEREAL
+        target_type = self.request.GET.get('type')
+        if target_type in target_types:
+            return target_type
+
+        preferences = getattr(self.request.user, 'preferences', None)
+        preferred_type = getattr(preferences, 'default_target_type', Target.SIDEREAL)
+        return preferred_type if preferred_type in target_types else Target.SIDEREAL
 
     def get_page_session_key(self):
         """Return the session-key name used to remember pagination for the active target type."""

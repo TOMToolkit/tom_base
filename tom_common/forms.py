@@ -54,6 +54,11 @@ UserProfileInlineFormSet = forms.inlineformset_factory(
 
 
 class PreferencesModelForm(forms.ModelForm):
+    default_target_type = forms.ChoiceField(
+        label='Default Target Table',
+        choices=(('SIDEREAL', 'Sidereal'), ('NON_SIDEREAL', 'Nonsidereal')),
+        widget=forms.RadioSelect,
+    )
     sidereal_columns = forms.MultipleChoiceField(
         choices=(),
         required=False,
@@ -78,10 +83,12 @@ class PreferencesModelForm(forms.ModelForm):
         self.fields['nonsidereal_columns'].choices = target_column_options('NON_SIDEREAL')
         self.fields['nonsidereal_columns'].column_options = target_column_option_columns('NON_SIDEREAL')
         if self.instance.pk:
+            self.initial['default_target_type'] = self.instance.default_target_type
             self.initial['sidereal_columns'] = get_target_list_columns(self.instance.user, 'SIDEREAL')
             self.initial['nonsidereal_columns'] = get_target_list_columns(self.instance.user, 'NON_SIDEREAL')
 
     def save(self, commit=True):
+        self.instance.default_target_type = self.cleaned_data['default_target_type']
         self.instance.target_list_columns = {
             'SIDEREAL': ['name', *[column for column in self.cleaned_data['sidereal_columns'] if column != 'name']],
             'NON_SIDEREAL': [
