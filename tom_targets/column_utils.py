@@ -7,7 +7,10 @@ from tom_targets.models import Target
 # columns when generating column options
 SPECIAL_COLUMNS = ('observations', 'saved_data')
 EXCLUDED_COLUMNS = {'id', 'permissions', 'type'}
-DEFAULT_COLUMNS = ["name", "observations", "saved_data"]
+SIDEREAL_DEFAULT_COLUMNS = ["name", "observations", "saved_data", "ra", "dec"]
+NONSIDEREAL_DEFAULT_COLUMNS = [
+    "name", "observations", "saved_data", "eccentricity", "semimajor_axis", "inclination"
+]
 TARGET_TYPE_FIELDS = {
     Target.SIDEREAL: SIDEREAL_FIELDS,
     Target.NON_SIDEREAL: NON_SIDEREAL_FIELDS,
@@ -26,21 +29,31 @@ def target_columns(target_type=None):
     return [field for field in fields if field in allowed_fields]
 
 
-def default_target_columns():
-    """Default columns are overwritten by settings.TARGET_LIST_COLUMNS if present."""
-    return getattr(settings, 'TARGET_LIST_COLUMNS', DEFAULT_COLUMNS)
+def default_target_columns(target_type=None):
+    """Return the default columns for a target type.
+
+    The legacy ``TARGET_LIST_COLUMNS`` setting is still supported for compatibility.
+    """
+    target_type = target_type or settings.TARGET_TYPE
+
+    if hasattr(settings, 'TARGET_LIST_COLUMNS'):
+        return settings.TARGET_LIST_COLUMNS
+
+    if target_type == Target.NON_SIDEREAL:
+        return getattr(settings, 'NONSIDEREAL_DEFAULT_COLUMNS', NONSIDEREAL_DEFAULT_COLUMNS)
+    return getattr(settings, 'SIDEREAL_DEFAULT_COLUMNS', SIDEREAL_DEFAULT_COLUMNS)
 
 
 def get_target_list_columns(user=None, target_type=None):
-    target_type = target_type or Target.SIDEREAL
+    target_type = target_type or settings.TARGET_TYPE
     stored_columns = None
     if user and user.is_authenticated and user.preferences.target_list_columns is not None:
         stored_columns = user.preferences.target_list_columns
 
     if stored_columns:
-        columns = stored_columns.get(target_type, default_target_columns())
+        columns = stored_columns.get(target_type, default_target_columns(target_type))
     else:
-        columns = default_target_columns()
+        columns = default_target_columns(target_type)
 
     valid_columns = set(target_columns(target_type)) | set(SPECIAL_COLUMNS)
     columns = [column for column in columns if column in valid_columns]
