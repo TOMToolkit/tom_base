@@ -5,6 +5,10 @@ from django.db import models
 from django.conf import settings
 
 
+def default_target_type():
+    return settings.TARGET_TYPE
+
+
 class Profile(models.Model):
     """Profile model for a TOMToolkit User."""
     user = models.OneToOneField(User, on_delete=models.CASCADE)
