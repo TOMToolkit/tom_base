@@ -17,7 +17,6 @@ from tom_targets.column_utils import get_target_list_columns, split_column_optio
 from django.forms.models import model_to_dict
 from django.apps import apps
 from django.utils.module_loading import import_string
-from django.conf import settings
 
 register = template.Library()
 logger = logging.getLogger(__name__)
