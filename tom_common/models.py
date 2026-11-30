@@ -18,6 +18,10 @@ class Profile(models.Model):
         return f'{self.user.username} Profile'
 
 
+def default_target_type():
+    return settings.TARGET_TYPE
+
+
 class Preferences(models.Model):
     """User-specific preferences for the TOMToolkit."""
     user = models.OneToOneField(User, on_delete=models.CASCADE)
@@ -25,7 +29,7 @@ class Preferences(models.Model):
     default_target_type = models.CharField(
         max_length=20,
         choices=(('SIDEREAL', 'Sidereal'), ('NON_SIDEREAL', 'Nonsidereal')),
-        default=settings.TARGET_TYPE,
+        default=default_target_type,
     )
 
     def __str__(self) -> str:
