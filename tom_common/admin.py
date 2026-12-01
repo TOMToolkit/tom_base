@@ -2,7 +2,8 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import User
 
-from tom_common.models import Profile, TermsOfServiceAcceptance
+from tom_common.forms import PreferencesModelForm
+from tom_common.models import Preferences, Profile, TermsOfServiceAcceptance
 
 
 @admin.register(TermsOfServiceAcceptance)
@@ -26,9 +27,17 @@ class TomUserInline(admin.StackedInline):
     verbose_name_plural = "profiles"
 
 
+class PreferencesInline(admin.StackedInline):
+    model = Preferences
+    form = PreferencesModelForm
+    fields = ('default_target_type', 'sidereal_columns', 'nonsidereal_columns')
+    can_delete = False
+    verbose_name_plural = "preferences"
+
+
 # Define a new User admin
 class UserAdmin(BaseUserAdmin):
-    inlines = [TomUserInline]
+    inlines = [TomUserInline, PreferencesInline]
 
 
 # Re-register UserAdmin

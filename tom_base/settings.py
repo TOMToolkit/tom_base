@@ -281,8 +281,12 @@ TARGET_DEFAULT_PERMISSION = 'PRIVATE'
 # Display these columns in the target list table. Values can be attributes or properties on
 # the Target model, tags or extra fields. The fields `observations` and `saved_data` are
 # special cases with custom implementation.
-TARGET_LIST_COLUMNS = [
-    "name", "type", "observations", "saved_data"
+SIDEREAL_DEFAULT_COLUMNS = [
+    "name", "observations", "saved_data", "ra", "dec"
+]
+
+NONSIDEREAL_DEFAULT_COLUMNS = [
+    "name", "observations", "saved_data", "eccentricity", "semimajor_axis", "inclination"
 ]
 
 # URLs that should be allowed access even with AUTH_STRATEGY = LOCKED. Can use wildcards.
