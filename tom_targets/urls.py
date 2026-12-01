@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import TargetCreateView, TargetUpdateView, TargetDetailView, TargetNameSearchView, render_observation_table
+from .views import TargetCreateView, TargetUpdateView, TargetDetailView, TargetTabView, TargetNameSearchView, render_observation_table
 from .views import TargetDeleteView, TargetListView, TargetImportView, TargetExportView, TargetShareView
 from .views import (TargetGroupingView, TargetGroupingDeleteView, TargetGroupingCreateView,
                     TargetAddRemoveGroupingView, TargetMergeView, TargetPersistentShareManageFormView,
@@ -34,6 +34,7 @@ urlpatterns = [
     path('<int:pk>/update/', TargetUpdateView.as_view(), name='update'),
     path('<int:pk>/delete/', TargetDeleteView.as_view(), name='delete'),
     path('<int:pk>/share/', TargetShareView.as_view(), name='share'),
+    path('<int:pk>/tab/', TargetTabView.as_view(), name='tab'),
     path('<int:pk>/', TargetDetailView.as_view(), name='detail'),
     path('<int:pk>/observation-list/', render_observation_table, name='render-observation-table'),
     path('targetgrouping/<int:pk>/delete/', TargetGroupingDeleteView.as_view(), name='delete-group'),
