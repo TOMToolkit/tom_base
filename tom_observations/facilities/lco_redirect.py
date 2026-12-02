@@ -1,3 +1,4 @@
+import requests
 from urllib.parse import urljoin
 import logging
 import urllib.parse
@@ -64,6 +65,17 @@ class LCORedirectFacility(BaseRedirectObservationFacility):
         return settings.FACILITIES.get("LCO", {}).get(
             "portal_url", "https://observe.lco.global"
         )
+
+    def redirect_test(self) -> bool:
+        test_url = settings.FACILITIES.get("LCO", {}).get(
+            "portal_url", "https://observe.lco.global"
+        ).rstrip("/") + "/api/profile/"
+        try:
+            response = requests.get(test_url, headers=self.lco_facility._portal_headers())
+        except requests.RequestException:
+            return False
+
+        return 200 <= response.status_code < 300
 
     def redirect_url(self, target_id, callback_url):
         target = get_object_or_404(Target, pk=target_id)

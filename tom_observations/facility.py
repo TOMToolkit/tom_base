@@ -663,6 +663,19 @@ class BaseRedirectObservationFacility(BaseObservationFacility):
     """
     is_redirect = True
 
+    def redirect_test(self) -> bool:
+        """
+        Attempts to perform a request against the facility using the
+        facility's API key. This will catch the situation where the TOM
+        doesn't have permissions to access the facility at all, before
+        redirecting the user to the facility's redirect URL. This will
+        NOT catch the situation where an API key exists, but doesn't match
+        the account the user logs into the redirect URL with.
+
+        Optionally implemented in subclasses.
+        """
+        return True
+
     def redirect_url(self, target_id: str, callback_url: str):
         raise NotImplementedError("Must implement redirect_url")
 
