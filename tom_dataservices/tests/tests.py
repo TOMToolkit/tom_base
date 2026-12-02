@@ -9,7 +9,13 @@ from tom_targets.models import Target
 from tom_dataproducts.models import ReducedDatum
 
 
-test_query_results = {'ra': 24, 'dec': 77, 'name': 'faketarget', 'type': 'SIDEREAL'}
+test_query_results = {
+    'ra': 24,
+    'dec': 77,
+    'name': 'faketarget',
+    'type': 'SIDEREAL',
+    'alternate_names': ['a-faketarget', 'b-faketarget'],
+}
 
 
 class TestDataServiceForm(BaseQueryForm):
@@ -30,15 +36,23 @@ class TestDataService(DataService):
         return self.query_results
 
     def query_targets(self, term, **kwargs) -> List[dict]:
-        self.query_results = self.query_service(term)
-        return [self.query_results]
+        result = self.query_service(term)
+        return [{
+            **result,
+            'aliases': result['alternate_names'],
+        }]
 
     @classmethod
     def get_form_class(cls):
         return TestDataServiceForm
 
     def create_target_from_query(self, query_results, **kwargs):
-        return Target(**query_results)
+        return Target(
+            name=query_results['name'],
+            type=query_results['type'],
+            ra=query_results['ra'],
+            dec=query_results['dec'],
+        )
 
     @classmethod
     def configuration(cls):
@@ -106,6 +120,27 @@ class TestDataServiceClass(TestCase):
         new_test_query_results['name'] = 'target2'
         target2 = new_test_query.to_target(new_test_query_results)
         self.assertEqual(target2.name, 'target2')
+
+    def test_to_target_with_aliases(self):
+        new_test_query = TestDataService()
+        target_results = new_test_query.query_targets('mytarget')
+        target = new_test_query.to_target(target_results[0])
+        self.assertEqual(target.aliases.count(), 2)
+
+    def test_to_target_with_aliases_duplicates(self):
+        new_test_query = TestDataService()
+        target_results = new_test_query.query_targets('mytarget')
+        _ = new_test_query.to_target(target_results[0])
+        target_results = new_test_query.query_targets('mytarget')
+        target = new_test_query.to_target(target_results[0])
+        self.assertEqual(target.aliases.count(), 2)
+
+    def test_to_alias_direct_duplicates(self):
+        new_test_query = TestDataService()
+        target_results = new_test_query.query_targets('mytarget')
+        target = new_test_query.to_target(target_results[0])
+        new_test_query.to_aliases(target, ["a-faketarget", "b-faketarget"])
+        self.assertEqual(target.aliases.count(), 2)
 
     def test_query_reduced_data(self):
         new_test_query = TestDataService()

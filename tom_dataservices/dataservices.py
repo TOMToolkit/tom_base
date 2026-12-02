@@ -418,7 +418,7 @@ class DataService(ABC):
             try:
                 alias.full_clean()
                 alias.save()
-            except ValidationError:
+            except (ValidationError, IntegrityError):
                 pass
         return new_aliases
 
