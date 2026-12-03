@@ -1,6 +1,7 @@
 from django.urls import path
 
-from .views import TargetCreateView, TargetUpdateView, TargetDetailView, TargetTabView, TargetNameSearchView, render_observation_table
+from .views import (TargetCreateView, TargetUpdateView, TargetDetailView, TargetTabView,
+                    TargetNameSearchView, render_observation_table)
 from .views import TargetDeleteView, TargetListView, TargetImportView, TargetExportView, TargetShareView
 from .views import (TargetGroupingView, TargetGroupingDeleteView, TargetGroupingCreateView,
                     TargetAddRemoveGroupingView, TargetMergeView, TargetPersistentShareManageFormView,

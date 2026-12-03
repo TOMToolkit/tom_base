@@ -606,7 +606,7 @@ class TargetTabView(TargetDetailView):
     def get(self, request, *args, **kwargs):
         """Render a specific target-detail tab for HTMX requests."""
         # This view renders a specific target-detail tab for HTMX requests.
-        # In lieu of calling super, we just manually get the object and context 
+        # In lieu of calling super, we just manually get the object and context
         # data for the selected tab
         self.object = self.get_object()
         tab = request.GET.get('tab', '')
