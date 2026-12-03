@@ -449,6 +449,9 @@ class ObservationRedirectView(LoginRequiredMixin, View):
         callback_url = request.build_absolute_uri(
             reverse("tom_observations:callback")
         ) + f"?target_id={target_id}&facility={facility_name}"
+        if not facility_instance.redirect_test():
+            messages.error(request, "Could not contact redirect facility, do you have the correct permissions?")
+            return redirect(reverse("tom_targets:detail", kwargs={'pk': target_id}))
 
         return redirect(facility_instance.redirect_url(target_id, callback_url))
 
