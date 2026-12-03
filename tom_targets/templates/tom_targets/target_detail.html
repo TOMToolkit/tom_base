@@ -30,6 +30,11 @@
       if (tabElement) {
         tabElement.click();
       }
+    } else {
+      const activeTab = document.querySelector('#tabs .nav-link.active');
+      if (activeTab) {
+        updateUrlWithTab(activeTab.id.replace('-tab', ''));
+      }
     }
   });
 </script>
