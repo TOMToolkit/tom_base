@@ -550,6 +550,8 @@ class TargetDetailView(DetailView):
 
     def get(self, request, *args, **kwargs):
         """
+        Checks for requested tab validity and handles update_status query parameter.
+
         Handles the GET requests to this view. If update_status is passed into the query parameters, calls the
         updatestatus management command to query for new statuses for ``ObservationRecord`` objects associated with this
         target.
