@@ -336,29 +336,29 @@ test = ["hypothesis", "pytest", "pytest-remotedata"]
 
 [[package]]
 name = "astroquery"
-version = "0.4.11"
+version = "0.4.12"
 description = "Functions and classes to access online astronomical data resources"
 optional = false
-python-versions = ">=3.9"
+python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "astroquery-0.4.11-py3-none-any.whl", hash = "sha256:e34f114b285dd07a10ddb2065ebce829b01b0e740fd89dbc81a3077808e24b2d"},
-    {file = "astroquery-0.4.11.tar.gz", hash = "sha256:5537529bddc7fa07e773d5cd9baca593e3f5d93474edd1914f68e89506042b33"},
+    {file = "astroquery-0.4.12-py3-none-any.whl", hash = "sha256:eca8c441387c244c0b6f0c4f083aac32718031cbbb18d811454a011c2a4ed9fe"},
+    {file = "astroquery-0.4.12.tar.gz", hash = "sha256:dd222dda7a200cd1851914b917236181c3ceffabb8fed9f7be6462396594bcde"},
 ]
 
 [package.dependencies]
 astropy = ">=5.0"
-beautifulsoup4 = ">=4.8"
+beautifulsoup4 = ">=4.10"
 html5lib = ">=0.999"
-keyring = ">=15.0"
-numpy = ">=1.20"
+keyring = ">=23.0"
+numpy = ">=1.22"
 pyvo = ">=1.5"
-requests = ">=2.19"
+requests = ">=2.26"
 
 [package.extras]
-all = ["astropy-healpix", "boto3", "mocpy (>=0.12)", "regions (>=0.5)"]
-docs = ["fsspec[http]", "matplotlib", "scipy", "sphinx-astropy (>=1.5)", "sphinx-automodapi (<0.18)"]
-test = ["fsspec[http]", "matplotlib", "moto[s3]", "pytest (>=7.4)", "pytest-astropy", "pytest-dependency", "pytest-doctestplus (>=1.4)", "pytest-rerunfailures", "pytest-timeout"]
+all = ["Pillow", "astropy-healpix", "boto3", "botocore", "mocpy (>=0.12)", "regions (>=0.5)", "roman_datamodels"]
+docs = ["fsspec[http]", "matplotlib", "scipy", "sphinx", "sphinx-astropy[confv3] (>=1.11)", "sphinx-automodapi"]
+test = ["fsspec[http]", "matplotlib", "moto[s3]", "pytest (>=7.4)", "pytest-astropy", "pytest-dependency ; platform_system != \"Windows\"", "pytest-doctestplus (>=1.4)", "pytest-rerunfailures", "pytest-timeout", "s3fs"]
 
 [[package]]
 name = "asttokens"
