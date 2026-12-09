@@ -2119,3 +2119,11 @@ class TestTargetTagsFilters(TestCase):
         self.target_1.save()
         row = target_table_row(self.target_1)
         assert row == ["Target 1", 0, "None", "bar"]
+
+    @override_settings(TARGET_LIST_COLUMNS=["name", "saved_data"])
+    def test_explicit_target_table_columns(self):
+        columns = ["userdata", "ra"]
+        self.assertEqual(target_table_headers(BaseTarget, columns), ["userdata", "Right Ascension"])
+        self.assertEqual(target_table_row(self.target_1, columns), ["bar", "12.34"])
+        self.assertEqual(target_table_headers(BaseTarget, []), [])
+        self.assertEqual(target_table_row(self.target_1, []), [])

@@ -37,7 +37,7 @@ from django.test.runner import DiscoverRunner
 from django.utils import timezone
 
 from tom_common.middleware import ExternalServiceMiddleware
-from tom_common.models import Profile
+from tom_common.models import Preferences, Profile
 from tom_common import encryption
 from tom_common.encryption import (
     ClearableEncryptedInput,
@@ -54,6 +54,25 @@ from tom_common.templatetags.bootstrap5_overrides import bootstrap_pagination
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
+
+
+class PreferencesDefaultTests(TestCase):
+    def test_default_target_type_uses_current_setting(self):
+        for target_type in ('SIDEREAL', 'NON_SIDEREAL'):
+            with self.subTest(target_type=target_type), override_settings(TARGET_TYPE=target_type):
+                self.assertEqual(Preferences().default_target_type, target_type)
+                self.assertEqual(Preferences(default_target_type='SIDEREAL').default_target_type, 'SIDEREAL')
+
+
+def reauthenticate_by_password(client: Client, password: str) -> None:
+    """Complete django-allauth's explicit reauthentication step for a logged-in test client.
+
+    Some security-related pages require re-authentication and this helper function is
+    used for that.
+    """
+    response = client.post(reverse('account_reauthenticate'), {'password': password})
+    if response.status_code != HTTPStatus.FOUND:
+        raise AssertionError(f'reauthentication by password failed: HTTP {response.status_code}')
 
 
 class TomToolkitTestRunner(DiscoverRunner):
@@ -95,6 +114,15 @@ class TestCommonViews(TestCase):
         # from http import HTTPStatus
         # assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(response.status_code, 200)
+
+
+class TestPreferencesDefaultTargetType(TestCase):
+    def test_default_and_migrations_follow_settings(self):
+        for target_type in ('SIDEREAL', 'NON_SIDEREAL'):
+            with self.subTest(target_type=target_type), override_settings(TARGET_TYPE=target_type):
+                user = User.objects.create(username=target_type)
+                self.assertEqual(user.preferences.default_target_type, target_type)
+                call_command('makemigrations', 'tom_common', check=True, dry_run=True, verbosity=0)
 
 
 class TestBootstrap4Overrides(TestCase):
@@ -796,13 +824,14 @@ class TestBlockedActionPagesExplainThemselves(TestCase):
         self.user = User.objects.create_user(username='clarity_user', password='current-pass-1!')
 
     def _enrol_and_log_in(self):
-        """A full password + TOTP-code login (the deactivate page requires recent authentication)."""
+        """A full password + TOTP-code login, then the explicit reauthentication the deactivate page requires."""
         secret = totp_auth.generate_totp_secret()
         totp_auth.TOTP.activate(self.user, secret)
         client = Client()
         client.post(reverse('login'), {'login': 'clarity_user', 'password': 'current-pass-1!'})
         code = totp_auth.hotp_value(secret, int(time.time() // 30))
         client.post(reverse('mfa_authenticate'), {'code': f'{code:06d}'})
+        reauthenticate_by_password(client, 'current-pass-1!')
         return client
 
     @override_settings(TOM_MFA_REQUIRED='all')
@@ -1006,9 +1035,10 @@ class TestTokenEndpointAndRegeneration(TestCase):
         self.assertEqual(response.status_code, HTTPStatus.FOUND)
         self.assertIn(reverse('account_reauthenticate'), response.headers['Location'])
         self.assertEqual(Token.objects.get(user=self.user).key, original_key)
-        # a real login is a recent authentication: regeneration proceeds
+        # after a login and the explicit reauthentication step, regeneration proceeds
         client = Client()
         client.post(reverse('login'), {'login': 'endpoint_user', 'password': 'password'})
+        reauthenticate_by_password(client, 'password')
         response = client.post(reverse('regenerate-api-token', kwargs={'pk': self.user.pk}))
         self.assertEqual(response.status_code, HTTPStatus.FOUND)
         self.assertNotEqual(Token.objects.get(user=self.user).key, original_key)
@@ -1043,6 +1073,7 @@ class TestSecurityLog(TestCase):
         # not from the low-level TOTP.activate() used elsewhere in these tests
         client = Client()
         client.post(reverse('login'), {'login': 'audit_user', 'password': 'password'})  # login
+        reauthenticate_by_password(client, 'password')  # the enrolment page requires it
         with self.assertLogs('tom_common.security', 'INFO') as logs:
             response = client.get(reverse('mfa_activate_totp'))  # get MFA enrollment form
             secret = response.context['form'].secret
@@ -1219,9 +1250,12 @@ class TestAccountRequirements(TestCase):
 
     @override_settings(TOM_MFA_REQUIRED='all')
     def test_enrolment_page_and_logout_stay_reachable(self):
-        # a real login (not force_login) so allauth's reauthentication window is open
+        # a real login (not force_login): the enrolment page requires allauth's explicit reauthentication
+        # step, so the reauthenticate page itself must stay reachable for an unenrolled user as well
         client = Client()
         client.post(reverse('login'), {'login': 'req_user', 'password': 'password'})
+        self.assertEqual(client.get(reverse('account_reauthenticate')).status_code, HTTPStatus.OK)
+        reauthenticate_by_password(client, 'password')
         self.assertEqual(client.get(reverse('mfa_activate_totp')).status_code, HTTPStatus.OK)
         self.assertEqual(client.post(reverse('logout')).status_code, HTTPStatus.FOUND)
 
@@ -1490,6 +1524,7 @@ class TestTomMFAAdapter(TestCase):
         So, this also verifies the adapter override is the one the page actually uses.
         """
         self.client.post(reverse('login'), {'login': 'mfa_user', 'password': 'password'})
+        reauthenticate_by_password(self.client, 'password')  # the enrolment page requires it
         response = self.client.get(reverse('mfa_activate_totp'))
         match = re.search(r'src="data:image/svg\+xml;base64,([^"]+)"', response.content.decode())
         self.assertIsNotNone(match, 'no inline SVG QR image on the enrolment page')
@@ -1550,6 +1585,7 @@ class TestAllauthTemplates(TestCase):
             Authenticator.objects.get(user=user, type=Authenticator.Type.TOTP).data['secret'])
         code = totp_auth.hotp_value(secret, int(time.time() // 30))
         client.post(reverse('mfa_authenticate'), {'code': f'{code:06d}'})
+        reauthenticate_by_password(client, 'script-pass-1!')  # viewing recovery codes requires it
         # a TOM that opts into show-once gets allauth's stock save-confirmation checkbox — and it
         # must work, which is exactly what this layout-bridge test protects. This branch runs
         # first: any view of the codes marks them viewed, and show-once shows only unviewed codes.
