@@ -42,6 +42,17 @@ MOCK_CLASSIFIERS = [
     },
 ]
 
+# REST query_classifiers(survey="ztf") response, which the ZTF classifier fields are built from.
+# lc_classifier_top is one of the ZTF classifiers that TAP does not list.
+MOCK_ZTF_REST_CLASSIFIERS = [
+    {"classifier_name": "lc_classifier", "classifier_version": "hierarchical_random_forest_1.0.0",
+     "classes": ["SNIa", "SNII", "AGN"]},
+    {"classifier_name": "lc_classifier_top", "classifier_version": "hierarchical_random_forest_1.0.0",
+     "classes": ["Transient", "Stochastic", "Periodic"]},
+    {"classifier_name": "stamp_classifier", "classifier_version": "stamp_classifier_1.0.4",
+     "classes": ["AGN", "SN", "bogus"]},
+]
+
 # alerce_tap.classifier JOIN alerce_tap.taxonomy rows (tid=0, ZTF) that group into MOCK_CLASSIFIERS
 MOCK_ZTF_TAP_CLASSIFIER_ROWS = [
     {"classifier_id": 10, "classifier_name": "lc_classifier",
@@ -69,11 +80,9 @@ MOCK_LSST_TAP_CLASSIFIER_ROWS = [
 
 def _tap_classifier_side_effect(ztf_rows=None, lsst_rows=None):
     """
-    add_classifiers_fields() now queries TAP once per survey (so every survey's
-    classifier fields are always on the form -- see its docstring). Route each
-    tap_service.search() call's mocked response by the `tid` filter in the ADQL query,
-    rather than a single fixed return_value, so ZTF (tid=0) and LSST (tid=1) get their
-    own rows regardless of call order.
+    Routes each tap_service.search() call's mocked response by the `tid` filter in the
+    ADQL classifier query, rather than a single fixed return_value. The form only queries
+    TAP for the LSST classifiers (tid=1); the ZTF ones come from REST.
     """
     ztf_rows = MOCK_ZTF_TAP_CLASSIFIER_ROWS if ztf_rows is None else ztf_rows
     lsst_rows = MOCK_LSST_TAP_CLASSIFIER_ROWS if lsst_rows is None else lsst_rows
@@ -94,6 +103,7 @@ class TestAlerceForm(TestCase):
         self.mock_tap_service = tap_patcher.start()
         self.addCleanup(tap_patcher.stop)
         self.mock_tap_service.search.side_effect = _tap_classifier_side_effect()
+        self.mock_alerce.query_classifiers.return_value = MOCK_ZTF_REST_CLASSIFIERS
 
     def test_ztf_classifier_fields_added_dynamically(self):
         form = AlerceForm(data={"data_service": "ALeRCE"})
@@ -126,35 +136,56 @@ class TestAlerceForm(TestCase):
 
     def test_classifiers_cached_after_first_query(self):
         AlerceForm(data={"data_service": "ALeRCE"})
-        self.assertEqual(self.mock_tap_service.search.call_count, 2)  # one per survey
         AlerceForm(data={"data_service": "ALeRCE"})
-        self.assertEqual(self.mock_tap_service.search.call_count, 2)  # served from cache
+        # One query per survey; the second form is served from the cache
+        self.assertEqual(self.mock_alerce.query_classifiers.call_count, 1)
+        self.assertEqual(self.mock_tap_service.search.call_count, 1)
 
-    def test_get_classifiers_queries_use_tid_per_survey(self):
-        AlerceForm(data={"data_service": "ALeRCE"})
+    def test_ztf_classifiers_come_from_rest_and_lsst_from_tap(self):
+        """
+        ZTF searches run through REST, so the ZTF classifier fields must offer the REST
+        classifiers. TAP lists only some of them (not lc_classifier_top, for example).
+        """
+        form = AlerceForm(data={"data_service": "ALeRCE"})
+        self.mock_alerce.query_classifiers.assert_called_once_with(survey="ztf")
         queries = [call.args[0] for call in self.mock_tap_service.search.call_args_list]
-        self.assertTrue(any("c.tid = 0" in q for q in queries))
-        self.assertTrue(any("c.tid = 1" in q for q in queries))
+        self.assertEqual(len(queries), 1)
+        self.assertIn("c.tid = 1", queries[0])
+        self.assertIn("cfield_ZTF__lc_classifier_top", form.fields)
 
     def test_per_survey_cache_keys_are_independent(self):
         AlerceForm(data={"data_service": "ALeRCE"})
-        self.assertIsNotNone(cache.get("ds_alerce_classifiers_0"))
-        self.assertIsNotNone(cache.get("ds_alerce_classifiers_1"))
+        self.assertEqual(cache.get("ds_alerce_classifiers_ztf"), MOCK_ZTF_REST_CLASSIFIERS)
+        self.assertEqual(cache.get("ds_alerce_classifiers_1")[0]["classifier_name"], "stamp_classifier_rubin_beta")
 
-    def test_no_rest_query_classifiers_call(self):
-        AlerceForm(data={"data_service": "ALeRCE"})
-        self.mock_alerce.query_classifiers.assert_not_called()
-
-    def test_form_renders_without_classifier_fields_when_tap_fails(self):
+    def test_form_renders_without_lsst_classifier_fields_when_tap_fails(self):
         self.mock_tap_service.search.side_effect = pyvo.dal.DALServiceError("TAP down")
         with self.assertLogs("tom_dataservices.data_services.alerce", level="ERROR"):
             form = AlerceForm(data={"data_service": "ALeRCE", "survey": "ZTF"})
-        self.assertFalse(any(name.startswith("cfield_") for name in form.fields))
+        self.assertFalse(any(name.startswith("cfield_LSST__") for name in form.fields))
+        self.assertIn("cfield_ZTF__lc_classifier", form.fields)
         self.assertIn("object_id", form.fields)
-        self.assertIsNone(cache.get("ds_alerce_classifiers_0"))
+        self.assertIsNone(cache.get("ds_alerce_classifiers_1"))
 
         # Not cached, so the next form load retries and recovers
         self.mock_tap_service.search.side_effect = _tap_classifier_side_effect()
+        form = AlerceForm(data={"data_service": "ALeRCE", "survey": "ZTF"})
+        self.assertIn("cfield_LSST__stamp_classifier_rubin_beta", form.fields)
+
+    def test_form_renders_without_ztf_classifier_fields_when_rest_fails(self):
+        for error in (APIError("REST down"), requests.ConnectionError("no route")):
+            with self.subTest(error=type(error).__name__):
+                cache.clear()
+                self.mock_alerce.query_classifiers.side_effect = error
+                with self.assertLogs("tom_dataservices.data_services.alerce", level="ERROR"):
+                    form = AlerceForm(data={"data_service": "ALeRCE", "survey": "ZTF"})
+                self.assertFalse(any(name.startswith("cfield_ZTF__") for name in form.fields))
+                self.assertIn("cfield_LSST__stamp_classifier_rubin_beta", form.fields)
+                self.assertIn("object_id", form.fields)
+                self.assertIsNone(cache.get("ds_alerce_classifiers_ztf"))
+
+        # Not cached, so the next form load retries and recovers
+        self.mock_alerce.query_classifiers.side_effect = None
         form = AlerceForm(data={"data_service": "ALeRCE", "survey": "ZTF"})
         self.assertIn("cfield_ZTF__lc_classifier", form.fields)
 
@@ -191,6 +222,71 @@ class TestAlerceForm(TestCase):
         )
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["classifiers"], [])
+
+    def test_clean_ignores_classifier_value_for_lsst_ssobject(self):
+        """
+        Classifier searches are not offered for ssObjects, so the LSST classifier fields are
+        hidden once the object type is ssObject. A value picked before that is still POSTed
+        and must be ignored, not sent on to fail in query_service().
+        """
+        data = {
+            "data_service": "ALeRCE",
+            "survey": "LSST",
+            "cfield_LSST__stamp_classifier_rubin_beta": "SN",
+            "prob_cfield_LSST__stamp_classifier_rubin_beta": 0.9,
+        }
+        ss_object = AlerceForm(data={**data, "lsst_object_type": "ssObject"})
+        self.assertTrue(ss_object.is_valid(), ss_object.errors)
+        self.assertEqual(ss_object.cleaned_data["classifiers"], [])
+
+        dia_object = AlerceForm(data={**data, "lsst_object_type": "diaObject"})
+        self.assertTrue(dia_object.is_valid(), dia_object.errors)
+        self.assertEqual(
+            dia_object.cleaned_data["classifiers"],
+            [{"classifier": "stamp_classifier_rubin_beta", "class": "SN", "probability": 0.9}],
+        )
+
+        # A stale ssObject choice does not hide the ZTF classifiers: the object type is LSST-only
+        ztf = AlerceForm(data={"data_service": "ALeRCE", "survey": "ZTF", "lsst_object_type": "ssObject",
+                               "cfield_ZTF__lc_classifier": "SNIa"})
+        self.assertTrue(ztf.is_valid(), ztf.errors)
+        self.assertEqual(len(ztf.cleaned_data["classifiers"]), 1)
+
+    def test_clean_ignores_stale_deltamjd_max_for_ztf(self):
+        """
+        Max Detection Time Span is hidden for ZTF, but a value entered before switching
+        survey is still POSTed. It must be dropped, not rejected on a field the user can't see.
+        """
+        ztf = AlerceForm(data={"data_service": "ALeRCE", "survey": "ZTF", "deltamjd_max": 1})
+        self.assertTrue(ztf.is_valid(), ztf.errors)
+        self.assertIsNone(ztf.cleaned_data["deltamjd_max"])
+        self.assertNotIn("deltamjd_max", AlerceDataService().build_query_parameters(ztf.cleaned_data))
+
+        lsst = AlerceForm(data={"data_service": "ALeRCE", "survey": "LSST", "deltamjd_max": 1})
+        self.assertTrue(lsst.is_valid(), lsst.errors)
+        self.assertEqual(lsst.cleaned_data["deltamjd_max"], 1)
+
+    def test_form_partials_hide_classifier_fields_by_survey_and_object_type(self):
+        form = AlerceForm(data={"data_service": "ALeRCE", "survey": "LSST", "lsst_object_type": "ssObject"})
+        simple = render_to_string(form.get_simple_form_partial(), {"form": form})
+        advanced = render_to_string(form.get_advanced_form_partial(), {"form": form})
+        self.assertIn("survey: 'LSST'", simple)
+        self.assertIn("lsst_object_type: 'ssObject'", simple)
+        self.assertIn('x-model="$store.alerce.lsst_object_type"', simple)
+        for survey in ("ZTF", "LSST"):
+            self.assertIn(f"x-show=\"$store.alerce.classifier_survey === '{survey}'\"", advanced)
+
+        unbound = AlerceForm()
+        simple = render_to_string(unbound.get_simple_form_partial(), {"form": unbound})
+        self.assertIn("survey: 'ZTF'", simple)
+        self.assertIn("lsst_object_type: 'diaObject'", simple)
+
+    def test_form_partial_escapes_submitted_values_in_javascript(self):
+        """The submitted survey and object type are echoed into a script, whatever their value."""
+        form = AlerceForm(data={"data_service": "ALeRCE", "survey": "\\", "lsst_object_type": "'};alert(1);//"})
+        simple = render_to_string(form.get_simple_form_partial(), {"form": form})
+        self.assertIn("survey: '\\u005C',", simple)
+        self.assertNotIn("alert(1);//',", simple)
 
 
 class TestGroupTapClassifierRows(TestCase):
@@ -284,16 +380,8 @@ class TestBuildQueryParameters(TestCase):
         params = self.ds.build_query_parameters({"survey": "ZTF", "deltamjd_max": 0.5})
         self.assertNotIn("deltamjd_max", params)
 
-    def test_form_rejects_deltamjd_max_for_ztf(self):
-        with patch("tom_dataservices.data_services.alerce._fetch_classifiers_for_tid", return_value=[]):
-            ztf = AlerceForm(data={"data_service": "ALeRCE", "survey": "ZTF", "deltamjd_max": 1})
-            lsst = AlerceForm(data={"data_service": "ALeRCE", "survey": "LSST", "deltamjd_max": 1})
-            self.assertFalse(ztf.is_valid())
-            self.assertIn("deltamjd_max", ztf.errors)
-            self.assertTrue(lsst.is_valid(), lsst.errors)
-
     def test_form_rejects_out_of_range_max_results_and_unknown_order(self):
-        with patch("tom_dataservices.data_services.alerce._fetch_classifiers_for_tid", return_value=[]):
+        with patch.object(AlerceForm, "get_classifiers", return_value=[]):
             form = AlerceForm(data={"data_service": "ALeRCE", "survey": "ZTF", "max_results": 0,
                                     "order_by": "oid; DROP"})
             self.assertFalse(form.is_valid())
@@ -727,6 +815,40 @@ class TestTargetAndDatumCreation(TestCase):
         self.assertEqual(second[0].brightness_error, 0.1)
         self.assertAlmostEqual(second[1].brightness_error, 2.5 / math.log(10) * 5.0 / 123.4)
 
+    def test_requery_ignores_datums_from_another_instrument_or_reduction_version(self):
+        """
+        `instrument` and `reduction_version` are part of the uniqueness constraints, so the
+        same measurement can also be stored under another reduction. Such a datum must not
+        make the lookup match two rows, nor be taken for ALeRCE's own datum.
+        """
+        target = Target.objects.create(name="ZTF18aaaaaa", type="SIDEREAL", ra=10.0, dec=-5.0)
+        data = {
+            "detections": [{"mjd": 59000.0, "magpsf": 18.5, "sigmapsf": 0.1, "fid": 1},
+                           {"mjd": 61000.0, "psfFlux": 123.4, "psfFluxErr": 5.0, "band": 1}],
+            "non_detections": [{"mjd": 58999.0, "diffmaglim": 20.0, "fid": 2}],
+        }
+        first = self.ds.create_reduced_datums_from_query(target, data=data)
+        for datum in first:
+            for other in ({"reduction_version": "v2"}, {"instrument": "Other"}):
+                PhotometryReducedDatum.objects.create(**{
+                    "target": target, "timestamp": datum.timestamp, "bandpass": datum.bandpass,
+                    "brightness": datum.brightness, "limit": datum.limit, "instrument": datum.instrument, **other,
+                })
+        self.assertEqual(PhotometryReducedDatum.objects.filter(target=target).count(), 9)
+
+        # ALeRCE's datums stored alongside the others: each lookup matches only ALeRCE's
+        second = self.ds.create_reduced_datums_from_query(target, data=data)
+        self.assertEqual([datum.pk for datum in second], [datum.pk for datum in first])
+        self.assertEqual(PhotometryReducedDatum.objects.filter(target=target).count(), 9)
+
+        # Only the others stored: ALeRCE's datums are created rather than matched to them
+        PhotometryReducedDatum.objects.filter(pk__in=[datum.pk for datum in first]).delete()
+        third = self.ds.create_reduced_datums_from_query(target, data=data)
+        self.assertEqual(PhotometryReducedDatum.objects.filter(target=target).count(), 9)
+        self.assertEqual({datum.source_name for datum in third}, {self.ds.name})
+        self.assertEqual({datum.reduction_version for datum in third}, {""})
+        self.assertEqual([datum.instrument for datum in third], ["", "LSSTCam", ""])
+
     def test_rejected_datums_raise_query_service_error(self):
         target = Target.objects.create(name="ZTF18aaaaaa", type="SIDEREAL", ra=10.0, dec=-5.0)
         cases = {
@@ -924,6 +1046,77 @@ class TestSSObjectTargetCreation(TestCase):
                     self.assertEqual(len(datums), 1)
                     self.assertEqual(mock_alerce.query_lightcurve.call_args.kwargs["oid"], str(result["oid"]))
                     self.assertEqual(mock_alerce.query_lightcurve.call_args.kwargs["survey"], "lsst")
+
+    def test_ssobject_photometry_comes_from_tap_when_rest_has_no_light_curve(self):
+        """
+        The REST API reports every ssObject as not found, so their detections are read from
+        TAP (numpy-typed, lower-case columns) and converted like a REST LSST light curve.
+        """
+        self.mock_tap_service.search.return_value = [
+            {"mjd": np.float64(61380.27236), "band": np.int16(1),
+             "psfflux": np.float32(3087.4), "psffluxerr": np.float32(201.3)},
+            {"mjd": np.float64(61380.27599), "band": np.int16(2),
+             "psfflux": np.float32(-50.0), "psffluxerr": np.float32(220.0)},
+            {"mjd": np.float64(61380.27645), "band": np.int16(2),
+             "psfflux": np.float32("nan"), "psffluxerr": np.float32("nan")},
+            {"mjd": np.float64(61381.28275), "band": np.int16(2),
+             "psfflux": np.float32(4592.2), "psffluxerr": np.float32("nan")},
+        ]
+        with patch("tom_dataservices.data_services.alerce.alerce") as mock_alerce:
+            mock_alerce.query_lightcurve.side_effect = ObjectNotFoundError("not found")
+            data = self.ds.query_photometry({"object_id": "21164728385812050", "survey": "LSST"})
+
+        mock_alerce.query_lightcurve.assert_called_once_with(oid="21164728385812050", survey="lsst", format="json")
+        query = " ".join(self.mock_tap_service.search.call_args.args[0].split())
+        self.assertIn("WHERE d.oid = 21164728385812050 AND d.sid = 2", query)
+        self.assertEqual(len(data["detections"]), 4)
+
+        target = Target.objects.create(name="21164728385812050", type="SIDEREAL", ra=151.18, dec=1.91)
+        datums = self.ds.create_reduced_datums_from_query(target, data=data)
+        # Detections with non-positive or null flux have no magnitude
+        self.assertEqual(len(datums), 2)
+        self.assertAlmostEqual(datums[0].brightness, 31.4 - 2.5 * math.log10(float(np.float32(3087.4))))
+        self.assertAlmostEqual(datums[0].brightness_error, 2.5 / math.log(10) * 201.3 / 3087.4, places=6)
+        self.assertEqual((datums[0].bandpass, datums[0].telescope, datums[0].instrument), ("g", "Rubin", "LSSTCam"))
+        utc = Time(61380.27236, format="mjd", scale="tai").utc
+        self.assertEqual(datums[0].timestamp, utc.to_datetime(TimezoneInfo()))
+        self.assertEqual(datums[1].bandpass, "r")
+        self.assertIsNone(datums[1].brightness_error)
+
+        # A re-query matches the stored datums
+        again = self.ds.create_reduced_datums_from_query(target, data=data)
+        self.assertEqual([datum.pk for datum in again], [datum.pk for datum in datums])
+
+    def test_photometry_not_found_in_rest_or_tap_is_logged_and_empty(self):
+        self.mock_tap_service.search.return_value = []
+        with patch("tom_dataservices.data_services.alerce.alerce") as mock_alerce:
+            mock_alerce.query_lightcurve.side_effect = ObjectNotFoundError("not found")
+            with self.assertLogs("tom_dataservices.data_services.alerce", level="ERROR"):
+                data = self.ds.query_photometry({"object_id": "21164728385812050", "survey": "LSST"})
+        self.assertEqual(data, {})
+        self.assertEqual(self.mock_tap_service.search.call_count, 1)
+
+    def test_ssobject_photometry_tap_error_is_logged_and_empty(self):
+        self.mock_tap_service.search.side_effect = pyvo.dal.DALServiceError("TAP down")
+        with patch("tom_dataservices.data_services.alerce.alerce") as mock_alerce:
+            mock_alerce.query_lightcurve.side_effect = ObjectNotFoundError("not found")
+            with self.assertLogs("tom_dataservices.data_services.alerce", level="ERROR"):
+                data = self.ds.query_photometry({"object_id": "21164728385812050", "survey": "LSST"})
+        self.assertEqual(data, {})
+
+    def test_photometry_only_falls_back_to_tap_for_lsst_objects_rest_cannot_find(self):
+        cases = [
+            ({"object_id": "ZTF18aaaaaaa", "survey": "ZTF"}, ObjectNotFoundError("not found")),
+            ({"object_id": "2010 WX64", "survey": "LSST"}, ObjectNotFoundError("not found")),
+            ({"object_id": "21164728385812050", "survey": "LSST"}, APIError("server error")),
+        ]
+        with patch("tom_dataservices.data_services.alerce.alerce") as mock_alerce:
+            for query_parameters, error in cases:
+                with self.subTest(**query_parameters, error=type(error).__name__):
+                    mock_alerce.query_lightcurve.side_effect = error
+                    with self.assertLogs("tom_dataservices.data_services.alerce", level="ERROR"):
+                        self.assertEqual(self.ds.query_photometry(query_parameters), {})
+                    self.mock_tap_service.search.assert_not_called()
 
     def test_query_aliases_returns_designation_for_ssobject_target(self):
         self.mock_tap_service.search.return_value = [MPC_ORBIT_2020_TE16]

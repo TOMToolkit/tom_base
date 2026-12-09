@@ -3,18 +3,17 @@ import logging
 import math
 import re
 
+import numpy as np
+import pyvo
+import requests
 from alerce.core import Alerce
-from alerce.exceptions import ObjectNotFoundError, APIError
+from alerce.exceptions import APIError, ObjectNotFoundError
 from astropy.constants import GM_sun, au
 from astropy.time import Time, TimezoneInfo
 from django import forms
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db.utils import IntegrityError
-
-import numpy as np
-import pyvo
-import requests
 
 from tom_dataproducts.models import PhotometryReducedDatum
 from tom_dataservices.data_services.tns import TNSDataService
@@ -178,7 +177,7 @@ ALERCE_EXPLORER_URLS = {
 def _group_tap_classifier_rows(rows) -> list[dict]:
     """
     Groups `alerce_tap.classifier` JOIN `alerce_tap.taxonomy` rows into the shape
-    the (deprecated) REST `query_classifiers()` used to return, plus the numeric
+    the REST `query_classifiers()` returns, plus the numeric
     `classifier_id`/`class_id` TAP `probability` queries need (absent from rows
     that don't carry them, e.g. older fixtures):
     [{classifier_name, classifier_version, classifier_id, classes: [...], class_ids: {name: id}}, ...]
@@ -207,21 +206,34 @@ def _fetch_classifiers_for_tid(tid: int) -> list[dict]:
     """
     Queries + caches (24h) `alerce_tap.classifier` JOIN `alerce_tap.taxonomy` for a
     given `tid`, grouped via `_group_tap_classifier_rows`. Shared by
-    `AlerceForm.get_classifiers` (form field generation) and
+    `AlerceForm.get_classifiers` (LSST form field generation) and
     `_resolve_classifier_ids` (TAP classifier-query construction) so both see the
     same cached data under the same cache key.
     """
     cache_key = f"ds_alerce_classifiers_{tid}"
     classifiers = cache.get(cache_key)
     if not classifiers:
-        query = '''
+        query = f'''
             SELECT c.classifier_id, c.classifier_name, c.classifier_version,
                    t.class_id, t.class_name
             FROM alerce_tap.classifier c
             JOIN alerce_tap.taxonomy t ON t.classifier_id = c.classifier_id
-            WHERE c.tid = %d ORDER BY c.classifier_name, t.taxonomy_order
-            ''' % tid
+            WHERE c.tid = {tid:d} ORDER BY c.classifier_name, t.taxonomy_order
+            '''
         classifiers = _group_tap_classifier_rows(tap_service.search(query))
+        cache.set(cache_key, classifiers, 3600 * 24)  # One day
+    return classifiers
+
+
+def _fetch_ztf_classifiers() -> list[dict]:
+    """
+    Queries + caches (24h) the ZTF classifiers from the REST API, which ZTF searches run
+    through. TAP lists only some of them: it has no `lc_classifier`, for example.
+    """
+    cache_key = "ds_alerce_classifiers_ztf"
+    classifiers = cache.get(cache_key)
+    if not classifiers:
+        classifiers = alerce.query_classifiers(survey="ztf")
         cache.set(cache_key, classifiers, 3600 * 24)  # One day
     return classifiers
 
@@ -261,6 +273,33 @@ def _lsst_detection_photometry(detection: dict) -> dict | None:
         "telescope": "Rubin",
         "instrument": "LSSTCam",
     }
+
+
+def _fetch_lsst_ssobject_detections(ss_object_id) -> list[dict]:
+    """
+    Returns an LSST ssObject's detections from TAP, oldest first, in the shape of the REST
+    light curve's detections (`mjd`, `band`, `psfFlux`, `psfFluxErr`) so they convert through
+    `_lsst_detection_photometry` too. The REST API has no light curves for ssObjects, but
+    their difference fluxes are in the same TAP tables as the diaObjects', with the same
+    units and time scale. Fluxes that are null in TAP are returned as None.
+    """
+    query = f'''
+        SELECT d.mjd, d.band, l.psfflux, l.psffluxerr
+        FROM alerce_tap.detection d
+        JOIN alerce_tap.lsst_detection l
+          ON l.measurement_id = d.measurement_id AND l.oid = d.oid AND l.sid = d.sid
+        WHERE d.oid = {int(ss_object_id)} AND d.sid = 2
+        ORDER BY d.mjd
+        '''
+    detections = []
+    for row in tap_service.search(query):
+        record = _to_native_types(dict(row))
+        flux, flux_err = (
+            value if isinstance(value, (int, float)) and math.isfinite(value) else None
+            for value in (record["psfflux"], record["psffluxerr"])
+        )
+        detections.append({"mjd": record["mjd"], "band": record["band"], "psfFlux": flux, "psfFluxErr": flux_err})
+    return detections
 
 
 GAUSSIAN_K_DEG_PER_DAY = math.degrees(math.sqrt(GM_sun.value) * au.value ** -1.5 * 86400.0)
@@ -416,6 +455,7 @@ class AlerceForm(BaseQueryForm):
         choices=[("diaObject", "diaObject"), ("ssObject", "ssObject")],
         initial="diaObject",
         help_text="Only used when Survey is LSST.",
+        widget=forms.Select(attrs={"x-model": "$store.alerce.lsst_object_type"}),
     )
     object_id = forms.CharField(
         required=False, label="Object ID",
@@ -453,19 +493,20 @@ class AlerceForm(BaseQueryForm):
         super().__init__(*args, **kwargs)
         # Dynamically add the classifier fields to the form
         self.add_classifiers_fields()
-        # Make the survey field hidden for now until the LSST API is more featured
-        # self.fields['survey'].widget = forms.HiddenInput()
 
     def get_classifiers(self, survey: str) -> list[dict]:
         """
-        Returns the survey's classifiers, or none if the TAP query fails, so the form still
-        renders (without classifier fields) during an ALeRCE TAP outage. The failure is not
-        cached, so the next form load retries.
+        Returns the survey's classifiers: from the REST API for ZTF, whose searches run
+        through REST, and from TAP for LSST, whose classifier searches need TAP's numeric
+        IDs. Returns none if the query fails, so the form still renders (without that
+        survey's classifier fields) during an ALeRCE outage. The failure is not cached, so
+        the next form load retries.
         """
-        tid = SURVEY_TID.get(survey, SURVEY_TID["ZTF"])
         try:
-            return _fetch_classifiers_for_tid(tid)
-        except pyvo.dal.DALAccessError:
+            if survey == "ZTF":
+                return _fetch_ztf_classifiers()
+            return _fetch_classifiers_for_tid(SURVEY_TID[survey])
+        except (pyvo.dal.DALAccessError, APIError, requests.RequestException):
             logger.exception(f"Error querying ALeRCE {survey} classifiers")
             return []
 
@@ -506,18 +547,23 @@ class AlerceForm(BaseQueryForm):
         return field_names
 
     def clean(self):
+        """
+        Bundles the selected classifiers into `classifiers`. Fields that don't apply to the
+        selected survey or LSST object type are hidden client-side, not disabled, so they
+        are still submitted. A stale value left in one (from before the user switched) is
+        ignored here rather than reported as an error on a field the user can no longer see.
+        """
         cleaned_data = super().clean() or {}
         selected_survey = cleaned_data.get("survey")
+        # Classifier searches are not offered for LSST ssObjects (see AlerceDataService.query_service)
+        is_ss_object = selected_survey == "LSST" and cleaned_data.get("lsst_object_type") == "ssObject"
+        classifier_survey = None if is_ss_object else selected_survey
         classifiers: list[dict] = []
 
-        # Find the classifiers, if any, belonging to the currently selected survey.
-        # (Non-selected surveys' classifier fields are present in the form -- so they
-        # can be toggled client-side -- but merely hidden, not disabled, so a stale
-        # value left over from switching surveys must be ignored here.)
         for k, v in cleaned_data.items():
             if k.startswith(self.CLASSIFIER_FIELD_PREFIX) and v:
                 survey, classifier_name = k[len(self.CLASSIFIER_FIELD_PREFIX):].split("__", 1)
-                if survey != selected_survey:
+                if survey != classifier_survey:
                     continue
                 classifiers.append(
                     {
@@ -529,8 +575,8 @@ class AlerceForm(BaseQueryForm):
         cleaned_data["classifiers"] = classifiers
 
         # The ZTF REST API has no deltajd filter
-        if cleaned_data.get("deltamjd_max") is not None and selected_survey != "LSST":
-            self.add_error("deltamjd_max", "Only supported for LSST searches.")
+        if selected_survey != "LSST":
+            cleaned_data["deltamjd_max"] = None
 
         return cleaned_data
 
@@ -573,10 +619,10 @@ class AlerceDataService(DataService):
                     if not oid.isdigit():
                         oid, sid = _resolve_lsst_designation(oid), 2
                     if oid is not None:
-                        query = '''
+                        query = f'''
                             SELECT * FROM alerce_tap.object
-                            WHERE oid = %s AND sid = %d
-                            ''' % (int(oid), sid)
+                            WHERE oid = {int(oid)} AND sid = {sid:d}
+                            '''
                         results = [_normalize_tap_record(dict(row)) for row in tap_service.search(query)]
 
             elif sid != 0:
@@ -790,14 +836,26 @@ class AlerceDataService(DataService):
         return aliases
 
     def query_photometry(self, query_parameters, **kwargs):
+        """
+        Returns an object's ALeRCE light curve. Light curves come from the REST API, except
+        for LSST ssObjects: the REST API reports those as not found, so their detections
+        come from TAP instead. Errors, including an object found in neither, are logged and
+        give no photometry rather than failing the data update.
+        """
+        oid = query_parameters.get("object_id")
+        survey = query_parameters.get("survey", "").lower()
         try:
-            return alerce.query_lightcurve(
-                oid=query_parameters.get("object_id"),
-                survey=query_parameters.get("survey", "").lower(),
-                format="json",
-            )
-        except Exception as e:
-            logger.exception(f"Error querying ALeRCE photometry: {e}")
+            try:
+                return alerce.query_lightcurve(oid=oid, survey=survey, format="json")
+            except ObjectNotFoundError:
+                if survey != "lsst" or not LSST_OID_PATTERN.match(str(oid)):
+                    raise
+                detections = _fetch_lsst_ssobject_detections(oid)
+                if not detections:
+                    raise
+                return {"detections": detections, "non_detections": []}
+        except Exception:
+            logger.exception("Error querying ALeRCE photometry:")
             return {}
 
     def query_spectroscopy(self, query_parameters, **kwargs):
@@ -825,10 +883,14 @@ class AlerceDataService(DataService):
         Existing datums are matched on the fields of the `PhotometryReducedDatum`
         uniqueness constraints only, so re-querying a light curve whose uncertainties
         have since been revised leaves the stored datums unchanged rather than failing.
+        They are matched on all of those fields, so a datum for the same measurement from
+        another instrument or reduction version is left alone and never mistaken for
+        ALeRCE's own.
         """
         reduced_datums = []
 
         def get_or_create_datum(record, lookup, defaults):
+            lookup = {"instrument": "", "reduction_version": "", **lookup}
             try:
                 reduced_datum, __ = PhotometryReducedDatum.objects.get_or_create(
                     target=target, defaults={"unit": "mag", "source_name": self.name, **defaults}, **lookup

@@ -5,7 +5,14 @@
   {# alerce_advanced_form.html. Must run before Alpine's own deferred script fires #}
   {# 'alpine:init', which this listener guarantees since it's not itself deferred. #}
   document.addEventListener('alpine:init', () => {
-    Alpine.store('alerce', { survey: '{{ form.survey.value|default_if_none:"ZTF" }}' });
+    Alpine.store('alerce', {
+      survey: '{{ form.survey.value|default_if_none:"ZTF"|escapejs }}',
+      lsst_object_type: '{{ form.lsst_object_type.value|default:"diaObject"|escapejs }}',
+      {# The survey whose classifier fields to show: none for LSST ssObjects, which have no classifier search. #}
+      get classifier_survey() {
+        return this.survey === 'LSST' && this.lsst_object_type === 'ssObject' ? null : this.survey;
+      },
+    });
   });
 </script>
 <div x-data>

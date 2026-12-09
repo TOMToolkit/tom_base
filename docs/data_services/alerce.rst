@@ -8,15 +8,17 @@ query form.
 How ALeRCE is queried
 *********************
 
-* **ZTF** searches use the ALeRCE REST API through the ``alerce`` Python client, as before.
-* **LSST** searches, and the classifier lists for both surveys, use ALeRCE's
-  `TAP service <https://tap.alerce.online/tap>`_ through ``pyvo``. The REST API can list LSST
-  objects, but it cannot yet filter them by classifier or list the LSST classifiers, and asteroid
-  (ssObject) searches need the MPC orbits that are only available through TAP.
-* **Light curves** for both surveys come from the REST API.
+* **ZTF** searches, and the list of ZTF classifiers, use the ALeRCE REST API through the
+  ``alerce`` Python client, as before.
+* **LSST** searches, and the list of LSST classifiers, use ALeRCE's
+  `TAP service <https://tap.alerce.online/tap>`_ through ``pyvo``. The REST API can also search
+  diaObjects, but it has no asteroids (ssObjects) or their MPC orbits and cannot filter on the
+  detection time span, so all LSST searches go through TAP.
+* **Light curves** come from the REST API, except those of LSST ssObjects, which the REST API
+  does not have. They come from TAP.
 
-If the TAP service is unavailable, the query form still loads without the classifier fields, and
-LSST searches report an error instead of failing the page.
+If either service is unavailable, the query form still loads without that survey's classifier
+fields, and LSST searches report an error instead of failing the page.
 
 Searching for LSST objects
 **************************
@@ -37,10 +39,14 @@ options:
 
 * **Classifiers** filter diaObjects by class and minimum probability, for example ``SN`` from
   ``stamp_classifier_rubin_beta``. ssObjects are not offered here, because ALeRCE assigns every
-  known ssObject the asteroid class with probability 1 rather than classifying it.
+  known ssObject the asteroid class with probability 1 rather than classifying it. The
+  classifier fields are hidden when the object type is ``ssObject``.
 * **Max. Detection Time Span (days)** limits the time between the first and last detection.
   Together with the stamp classifier's asteroid class, a span of less than a day finds candidate
   new moving objects that are not yet linked to an ssObject.
+
+Fields that do not apply to the selected survey or object type are hidden, and any value left in
+one of them is ignored.
 * **Max. Results**, **Sort By** and **Sort Order** control the size and order of the results.
   When you filter by classifier, the limit applies to each classifier separately, and results
   are sorted by probability by default.
@@ -63,10 +69,12 @@ Photometry
 LSST light curves report difference-image PSF fluxes in nJy. These are converted to AB
 magnitudes, with a zero point of 31.4, and their times are converted from TAI to UTC. Detections
 with zero or negative difference flux have no magnitude and are skipped. LSST photometry is
-recorded with the telescope ``Rubin`` and the instrument ``LSSTCam``.
+recorded with the telescope ``Rubin`` and the instrument ``LSSTCam``. This is the same for
+diaObjects and ssObjects.
 
 Updating the data for a target again leaves the photometry already stored unchanged, even if ALeRCE
-has since revised a measurement's uncertainty.
+has since revised a measurement's uncertainty. Photometry of the same measurements stored under
+another instrument or reduction version is left alone too.
 
 Updating targets from other sources
 ***********************************

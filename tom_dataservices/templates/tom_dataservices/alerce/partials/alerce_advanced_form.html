@@ -10,7 +10,8 @@ and the <a href="https://arxiv.org/abs/2008.03311">Light Curve Classifier Descri
     {# AlerceForm.add_classifiers_fields); only the ones for the currently selected #}
     {# survey (tracked in the shared $store.alerce, set up in alerce_simple_form.html) #}
     {# are shown, so switching the Survey dropdown updates this list with no page reload. #}
-    <div class="col-md-6" x-data x-show="$store.alerce.survey === '{{ field|cfield_survey }}'">
+    {# None are shown for LSST ssObjects, which have no classifier search. #}
+    <div class="col-md-6" x-data x-show="$store.alerce.classifier_survey === '{{ field|cfield_survey }}'">
       {% bootstrap_field field %}
     </div>
   {% endif %}
