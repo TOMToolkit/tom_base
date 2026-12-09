@@ -117,7 +117,7 @@ class TargetListView(HTMXTableViewMixin, FilterView):
             raise PermissionDenied
         target_type = request.POST.get('type')
         if target_type not in {target_type for target_type, _ in Target.TARGET_TYPES}:
-            target_type = settings.TARGET_TYPE
+            target_type = getattr(settings, 'TARGET_TYPE', 'SIDEREAL')
         selected_columns = [
             column for column in request.POST.getlist('columns')
             if column in [*target_columns(target_type), 'observations', 'saved_data']
@@ -212,10 +212,8 @@ class TargetCreateView(LoginRequiredMixin, CreateView):
         :returns: User-configured target type or global default
         :rtype: str
         """
-        try:
-            return settings.TARGET_TYPE
-        except AttributeError:
-            return Target.SIDEREAL
+        return getattr(settings, 'TARGET_TYPE', 'SIDEREAL')
+
 
     def get_target_type(self):
         """

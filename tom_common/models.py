@@ -6,7 +6,7 @@ from django.conf import settings
 
 
 def default_target_type():
-    return settings.TARGET_TYPE
+    return getattr(settings, 'TARGET_TYPE', 'SIDEREAL')
 
 
 class Profile(models.Model):

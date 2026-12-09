@@ -196,7 +196,7 @@ def preferences_data(user):
         'user': user,
         'preferences': preferences,
         'default_target_type': (preferences.get_default_target_type_display()
-                                if preferences else settings.TARGET_TYPE),
+                                if preferences else getattr(settings, 'TARGET_TYPE', 'SIDEREAL')),
         'sidereal_column_columns': split_column_options(selected_sidereal),
         'nonsidereal_column_columns': split_column_options(selected_nonsidereal),
     }
