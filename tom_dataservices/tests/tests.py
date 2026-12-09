@@ -1,6 +1,11 @@
 from django import forms
 from django.test import TestCase
 from typing import List
+from unittest import mock
+
+from django.contrib.auth.models import User
+from django.urls import reverse
+from django.core.cache import cache
 
 from tom_targets.tests.factories import SiderealTargetFactory
 from tom_dataservices.dataservices import DataService, MissingDataException, NotConfiguredError
@@ -190,3 +195,57 @@ class TestUnimplementedDataServiceClass(TestCase):
     def test_no_configs(self):
         with self.assertRaises(NotConfiguredError):
             EmptyTestDataService().get_configuration()
+
+
+class TestCreateTargetFromQueryView(TestCase):
+    """
+    Test the functionality of the DataService class via the TestDataService.
+    """
+
+    def setUp(self):
+        user = User.objects.create(username='testuser')
+        self.client.force_login(user)
+
+    @mock.patch('tom_dataservices.views.get_data_service_class')
+    def test_create_targets_with_repeat_aliases(self, mock_dataservice):
+        mock_dataservice.return_value = TestDataService
+        # Save a target with an alias
+        data = {
+            'data_service': ['Test'],
+            'query_id': 3,
+            'selected_results': ['0']
+        }
+        results = [
+            {'ra': 10,
+             'dec': 10,
+             'name': 'Test',
+             'type': 'sidereal',
+             'aliases': ['other_name']
+             }
+        ]
+        for (i,result) in enumerate(results):
+            cache.set(f'result_{i}', result, 60)
+        response = self.client.post(reverse('tom_dataservices:create-target'), data)
+        targets = Target.objects.all()
+        # Expect 1 new target/query result
+        self.assertEqual(len(results), targets.count())
+        cache.clear()
+
+        # Re-run the query, but find 3 new targets, one with the same alias as the existing target
+        data2 = {
+            'data_service': ['Test'],
+            'query_id': 3,
+            'selected_results': ['0','1','2']
+        }
+        results2 = [
+            {'ra': 10,'dec': 10, 'name': 'Test4', 'type': 'sidereal', 'aliases': ['new_name', 'other_name']},
+            {'ra': 11,'dec': 11, 'name': 'Test2', 'type': 'sidereal', 'aliases': ['yet_other_name']},
+            {'ra': 11,'dec': 11, 'name': 'Test3', 'type': 'sidereal', 'aliases': ['Bob']},
+        ]
+        for (i,result) in enumerate(results2):
+            cache.set(f'result_{i}', result, 60)
+        response = self.client.post(reverse('tom_dataservices:create-target'), data2)
+        targets = Target.objects.all()
+        # Expect to have 3 targets since 1st one is ignored.
+        self.assertEqual(len(results2), targets.count())
+        cache.clear()
