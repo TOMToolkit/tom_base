@@ -22,6 +22,8 @@ class ReducedDatumAdminForm(forms.ModelForm):
 
 
 class ReducedDatumAdmin(admin.ModelAdmin):
+    list_display = ("id", "target", "timestamp", "source_name", "telescope", "instrument", "reduction_version")
+    search_fields = ("target__name", "source_name")
     form = ReducedDatumAdminForm
 
 
