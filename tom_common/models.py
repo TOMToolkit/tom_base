@@ -5,7 +5,7 @@ from django.db import models
 from django.conf import settings
 
 
-def get_default_target_type():
+def default_target_type():
     return getattr(settings, 'TARGET_TYPE', 'SIDEREAL')
 
 
@@ -29,7 +29,7 @@ class Preferences(models.Model):
     default_target_type = models.CharField(
         max_length=20,
         choices=(('SIDEREAL', 'Sidereal'), ('NON_SIDEREAL', 'Nonsidereal')),
-        default=get_default_target_type(),
+        default=default_target_type,
     )
 
     def __str__(self) -> str:
