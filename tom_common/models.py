@@ -29,7 +29,7 @@ class Preferences(models.Model):
     default_target_type = models.CharField(
         max_length=20,
         choices=(('SIDEREAL', 'Sidereal'), ('NON_SIDEREAL', 'Nonsidereal')),
-        default=default_target_type,
+        default=default_target_type(),
     )
 
     def __str__(self) -> str:
