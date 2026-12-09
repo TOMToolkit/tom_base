@@ -37,7 +37,7 @@ from django.test.runner import DiscoverRunner
 from django.utils import timezone
 
 from tom_common.middleware import ExternalServiceMiddleware
-from tom_common.models import Profile
+from tom_common.models import Preferences, Profile
 from tom_common import encryption
 from tom_common.encryption import (
     ClearableEncryptedInput,
@@ -54,6 +54,14 @@ from tom_common.templatetags.bootstrap5_overrides import bootstrap_pagination
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
+
+
+class PreferencesDefaultTests(TestCase):
+    def test_default_target_type_uses_current_setting(self):
+        for target_type in ('SIDEREAL', 'NON_SIDEREAL'):
+            with self.subTest(target_type=target_type), override_settings(TARGET_TYPE=target_type):
+                self.assertEqual(Preferences().default_target_type, target_type)
+                self.assertEqual(Preferences(default_target_type='SIDEREAL').default_target_type, 'SIDEREAL')
 
 
 def reauthenticate_by_password(client: Client, password: str) -> None:
@@ -106,6 +114,15 @@ class TestCommonViews(TestCase):
         # from http import HTTPStatus
         # assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(response.status_code, 200)
+
+
+class TestPreferencesDefaultTargetType(TestCase):
+    def test_default_and_migrations_follow_settings(self):
+        for target_type in ('SIDEREAL', 'NON_SIDEREAL'):
+            with self.subTest(target_type=target_type), override_settings(TARGET_TYPE=target_type):
+                user = User.objects.create(username=target_type)
+                self.assertEqual(user.preferences.default_target_type, target_type)
+                call_command('makemigrations', 'tom_common', check=True, dry_run=True, verbosity=0)
 
 
 class TestBootstrap4Overrides(TestCase):
