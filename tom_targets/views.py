@@ -214,7 +214,6 @@ class TargetCreateView(LoginRequiredMixin, CreateView):
         """
         return getattr(settings, 'TARGET_TYPE', 'SIDEREAL')
 
-
     def get_target_type(self):
         """
         Gets the type of the target to be created from the query parameters. If none exists, use the default target
