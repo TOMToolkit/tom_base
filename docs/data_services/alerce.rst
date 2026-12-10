@@ -44,12 +44,12 @@ options:
 * **Max. Detection Time Span (days)** limits the time between the first and last detection.
   Together with the stamp classifier's asteroid class, a span of less than a day finds candidate
   new moving objects that are not yet linked to an ssObject.
-
-Fields that do not apply to the selected survey or object type are hidden, and any value left in
-one of them is ignored.
 * **Max. Results**, **Sort By** and **Sort Order** control the size and order of the results.
   When you filter by classifier, the limit applies to each classifier separately, and results
   are sorted by probability by default.
+
+Fields that do not apply to the selected survey or object type are hidden, and any value left in
+one of them is ignored.
 
 Each result links to the object's page on the ALeRCE Explorer.
 
