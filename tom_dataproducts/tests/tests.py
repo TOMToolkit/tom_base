@@ -637,6 +637,24 @@ class TestReducedDatumModel(TestCase):
 
         self.assertEqual(2, ReducedDatum.objects.count())
 
+    def test_create_duplicate_generic_reduced_datum(self):
+        self.assertEqual(ReducedDatum.objects.count(), 1)
+        with self.assertRaisesMessage(ValidationError, 'ReducedDatum already exists'):
+            ReducedDatum.objects.create(
+                target=self.target,
+                data_type=self.data_type,
+                source_name='another_source',
+                timestamp=self.timestamp,
+                value=self.existing_reduced_datum_value,
+            )
+        self.assertEqual(ReducedDatum.objects.count(), 1)
+
+    def test_save_existing_generic_reduced_datum(self):
+        self.existing_reduced_datum.source_name = 'updated_source'
+        self.existing_reduced_datum.save(update_fields=['source_name'])
+        self.existing_reduced_datum.refresh_from_db()
+        self.assertEqual(self.existing_reduced_datum.source_name, 'updated_source')
+
     def test_create_reduced_datum_without_legacy_value(self):
         PhotometryReducedDatum.objects.create(
             target=self.target,
