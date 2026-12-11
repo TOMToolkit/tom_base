@@ -607,6 +607,9 @@ class TargetTabView(TargetDetailView):
 
     def get(self, request, *args, **kwargs):
         """Render a specific target-detail tab for HTMX requests."""
+        if request.headers.get('HX-Request') != 'true':
+            return super().get(request, *args, **kwargs)
+
         # This view renders a specific target-detail tab for HTMX requests.
         # In lieu of calling super, we just manually get the object and context
         # data for the selected tab
@@ -620,7 +623,7 @@ class TargetTabView(TargetDetailView):
 
         for app_tab in get_app_tabs(context):
             if slugify(app_tab['label']) == tab:
-                tab_context = context.flatten()
+                tab_context = context.copy()
                 tab_context.update(app_tab['context'])
                 return render(request, app_tab['partial'], tab_context)
 
