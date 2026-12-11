@@ -11,6 +11,9 @@ def set_default_target_type(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+    """This is a data migration that sets the default table preferences for users who already existed in the DB
+       and had their preferences default to sidereal in migration 0010.
+    """
 
     dependencies = [
         ('tom_common', '0012_alter_preferences_default_target_type'),
