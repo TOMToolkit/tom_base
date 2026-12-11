@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 import numpy as np
 
 from django.conf import settings
+from django.apps import apps
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import Group
@@ -55,7 +56,7 @@ from tom_targets.merge import (merge_error_message)
 from tom_targets.models import Target, TargetList
 from tom_targets.persistent_sharing_serializers import PersistentShareSerializer
 from tom_targets.permissions import targets_for_user
-from tom_targets.templatetags.targets_extras import target_merge_fields, persistent_share_table
+from tom_targets.templatetags.targets_extras import get_app_tabs, target_merge_fields, persistent_share_table
 from tom_targets.utils import import_targets, export_targets
 from tom_observations.utils import get_sidereal_visibility
 from tom_targets.seed import seed_messier_targets
@@ -506,6 +507,14 @@ class TargetDetailView(DetailView):
     """
     template_name = 'tom_targets/target_detail.html'
     model = Target
+    core_tabs = {
+        'observe': 'tom_targets/partials/target_detail_observe.html',
+        'observations': 'tom_targets/partials/target_detail_observations.html',
+        'manage-data': 'tom_targets/partials/target_detail_manage_data.html',
+        'manage-groups': 'tom_targets/partials/target_detail_manage_groups.html',
+        'photometry': 'tom_targets/partials/target_detail_photometry.html',
+        'spectroscopy': 'tom_targets/partials/target_detail_spectroscopy.html',
+    }
 
     def get_queryset(self, *args, **kwargs):
         qs = super().get_queryset(*args, **kwargs)
@@ -538,6 +547,8 @@ class TargetDetailView(DetailView):
 
     def get(self, request, *args, **kwargs):
         """
+        Checks for requested tab validity and handles update_status query parameter.
+
         Handles the GET requests to this view. If update_status is passed into the query parameters, calls the
         updatestatus management command to query for new statuses for ``ObservationRecord`` objects associated with this
         target.
@@ -545,6 +556,21 @@ class TargetDetailView(DetailView):
         :param request: the request object passed to this view
         :type request: HTTPRequest
         """
+        requested_tab = request.GET.get('tab')
+        if requested_tab:
+            valid_tabs = set(self.core_tabs)
+            for app in apps.get_app_configs():
+                try:
+                    valid_tabs.update(
+                        slugify(tab['label']) for tab in app.target_detail_tabs() or []
+                    )
+                except AttributeError:
+                    continue
+            if requested_tab not in valid_tabs:
+                messages.warning(request, f'tab not found: {requested_tab}')
+                request.GET = request.GET.copy()
+                request.GET.pop('tab', None)
+
         update_status = request.GET.get('update_status', False)
         if update_status:
             if not request.user.is_authenticated:
@@ -571,6 +597,35 @@ class TargetDetailView(DetailView):
                         args=(obs_template.facility,)) + f'?target_id={self.get_object().id}&' + params)
 
         return super().get(request, *args, **kwargs)
+
+
+class TargetTabView(TargetDetailView):
+    """Render one target-detail tab for HTMX without rendering the other tabs."""
+
+    def get(self, request, *args, **kwargs):
+        """Render a specific target-detail tab for HTMX requests."""
+        if request.headers.get('HX-Request') != 'true':
+            return super().get(request, *args, **kwargs)
+
+        # This view renders a specific target-detail tab for HTMX requests.
+        # In lieu of calling super, we just manually get the object and context
+        # data for the selected tab
+        self.object = self.get_object()
+        tab = request.GET.get('tab', '')
+        context = self.get_context_data(object=self.object)
+
+        template_name = self.core_tabs.get(tab)
+        if template_name:
+            return render(request, template_name, context)
+
+        for app_tab in get_app_tabs(context):
+            if slugify(app_tab['label']) == tab:
+                tab_context = context.copy()
+                tab_context.update(app_tab['context'])
+                return render(request, app_tab['partial'], tab_context)
+
+        messages.warning(request, f'Tab not found: {tab}')
+        return render(request, 'tom_common/partials/messages.html')
 
 
 @login_required
