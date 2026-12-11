@@ -1,6 +1,11 @@
 from django import forms
 from django.test import TestCase
 from typing import List
+from unittest import mock
+
+from django.contrib.auth.models import User
+from django.urls import reverse
+from django.core.cache import cache
 
 from tom_targets.tests.factories import SiderealTargetFactory
 from tom_dataservices.dataservices import DataService, MissingDataException, NotConfiguredError
@@ -9,7 +14,13 @@ from tom_targets.models import Target
 from tom_dataproducts.models import ReducedDatum
 
 
-test_query_results = {'ra': 24, 'dec': 77, 'name': 'faketarget', 'type': 'SIDEREAL'}
+test_query_results = {
+    'ra': 24,
+    'dec': 77,
+    'name': 'faketarget',
+    'type': 'SIDEREAL',
+    'alternate_names': ['a-faketarget', 'b-faketarget'],
+}
 
 
 class TestDataServiceForm(BaseQueryForm):
@@ -30,15 +41,23 @@ class TestDataService(DataService):
         return self.query_results
 
     def query_targets(self, term, **kwargs) -> List[dict]:
-        self.query_results = self.query_service(term)
-        return [self.query_results]
+        result = self.query_service(term)
+        return [{
+            **result,
+            'aliases': result['alternate_names'],
+        }]
 
     @classmethod
     def get_form_class(cls):
         return TestDataServiceForm
 
     def create_target_from_query(self, query_results, **kwargs):
-        return Target(**query_results)
+        return Target(
+            name=query_results['name'],
+            type=query_results['type'],
+            ra=query_results['ra'],
+            dec=query_results['dec'],
+        )
 
     @classmethod
     def configuration(cls):
@@ -107,6 +126,27 @@ class TestDataServiceClass(TestCase):
         target2 = new_test_query.to_target(new_test_query_results)
         self.assertEqual(target2.name, 'target2')
 
+    def test_to_target_with_aliases(self):
+        new_test_query = TestDataService()
+        target_results = new_test_query.query_targets('mytarget')
+        target = new_test_query.to_target(target_results[0])
+        self.assertEqual(target.aliases.count(), 2)
+
+    def test_to_target_with_aliases_duplicates(self):
+        new_test_query = TestDataService()
+        target_results = new_test_query.query_targets('mytarget')
+        _ = new_test_query.to_target(target_results[0])
+        target_results = new_test_query.query_targets('mytarget')
+        target = new_test_query.to_target(target_results[0])
+        self.assertEqual(target.aliases.count(), 2)
+
+    def test_to_alias_direct_duplicates(self):
+        new_test_query = TestDataService()
+        target_results = new_test_query.query_targets('mytarget')
+        target = new_test_query.to_target(target_results[0])
+        new_test_query.to_aliases(target, ["a-faketarget", "b-faketarget"])
+        self.assertEqual(target.aliases.count(), 2)
+
     def test_query_reduced_data(self):
         new_test_query = TestDataService()
         # Make sure we are making the right kind of data (only have spectroscopy)
@@ -155,3 +195,57 @@ class TestUnimplementedDataServiceClass(TestCase):
     def test_no_configs(self):
         with self.assertRaises(NotConfiguredError):
             EmptyTestDataService().get_configuration()
+
+
+class TestCreateTargetFromQueryView(TestCase):
+    """
+    Test the functionality of the DataService class via the TestDataService.
+    """
+
+    def setUp(self):
+        user = User.objects.create(username='testuser')
+        self.client.force_login(user)
+
+    @mock.patch('tom_dataservices.views.get_data_service_class')
+    def test_create_targets_with_repeat_aliases(self, mock_dataservice):
+        mock_dataservice.return_value = TestDataService
+        # Save a target with an alias
+        data = {
+            'data_service': ['Test'],
+            'query_id': 3,
+            'selected_results': ['0']
+        }
+        results = [
+            {'ra': 10,
+             'dec': 10,
+             'name': 'Test',
+             'type': 'sidereal',
+             'aliases': ['other_name']
+             }
+        ]
+        for (i, result) in enumerate(results):
+            cache.set(f'result_{i}', result, 60)
+        self.client.post(reverse('tom_dataservices:create-target'), data)
+        targets = Target.objects.all()
+        # Expect 1 new target/query result
+        self.assertEqual(len(results), targets.count())
+        cache.clear()
+
+        # Re-run the query, but find 3 new targets, one with the same alias as the existing target
+        data2 = {
+            'data_service': ['Test'],
+            'query_id': 3,
+            'selected_results': ['0', '1', '2']
+        }
+        results2 = [
+            {'ra': 10, 'dec': 10, 'name': 'Test4', 'type': 'sidereal', 'aliases': ['new_name', 'other_name']},
+            {'ra': 11, 'dec': 11, 'name': 'Test2', 'type': 'sidereal', 'aliases': ['yet_other_name']},
+            {'ra': 11, 'dec': 11, 'name': 'Test3', 'type': 'sidereal', 'aliases': ['Bob']},
+        ]
+        for (i, result) in enumerate(results2):
+            cache.set(f'result_{i}', result, 60)
+        self.client.post(reverse('tom_dataservices:create-target'), data2)
+        targets = Target.objects.all()
+        # Expect to have 3 targets since 1st one is ignored.
+        self.assertEqual(len(results2), targets.count())
+        cache.clear()
