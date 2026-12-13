@@ -47,7 +47,7 @@ dependencies = [
     "astroplan >=0.8,<0.11",
     "astropy >=5.3.3,<8 ; python_version >= '3.10'",
     "astropy >=5.3.3,<6 ; python_version < '3.10'",
-    "django >=5.2.19,<6",
+    "django >=5.2.20,<6",
     "cryptography <=50.0.0",
     "djangorestframework >=3.18.3,<4",
     "django-allauth[mfa] >=65.19.7,<65.20 ; python_version < '3.11'",  # 65.20 dropped Python 3.10; TOM Toolkit supports 3.10 through 2026
