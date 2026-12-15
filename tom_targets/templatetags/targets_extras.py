@@ -549,6 +549,9 @@ def get_app_tabs(context):
       'context': 'path/to/context/data/method',
       'label: 'Nice String'}]
     """
+    if 'target_tabs_to_display' in context:
+        return context['target_tabs_to_display']
+
     target_tabs_to_display = []
     for app in apps.get_app_configs():
         try:
@@ -570,6 +573,7 @@ def get_app_tabs(context):
                 target_tabs_to_display.append({'partial': tab['partial'],
                                                'context': new_context,
                                                'label': tab['label']})
+    context['target_tabs_to_display'] = target_tabs_to_display
     return target_tabs_to_display
 
 

@@ -82,7 +82,11 @@ class Views(TestCase):
         self.client.force_login(user)
 
     def test_dataproduct_list_on_target(self, dp_mock):
-        response = self.client.get(reverse('tom_targets:detail', kwargs={'pk': self.target.id}))
+        response = self.client.get(
+            reverse('tom_targets:tab', kwargs={'pk': self.target.id}),
+            {'tab': 'manage-data'},
+            HTTP_HX_REQUEST='true',
+        )
         self.assertContains(response, self.data_product.get_file_name())
 
     def test_get_dataproducts(self, dp_mock):
@@ -228,12 +232,18 @@ class TestViewsWithPermissions(TestCase):
 
     def test_dataproduct_list_on_target(self, dp_mock):
         response = self.client.get(reverse('tom_targets:detail', kwargs={'pk': self.target.id}))
+        tab_url = reverse('tom_targets:tab', kwargs={'pk': self.target.id}) + '?tab=manage-data'
+        self.assertContains(response, tab_url)
+        response = self.client.get(tab_url, HTTP_HX_REQUEST='true')
         self.assertContains(response, self.data_product.get_file_name())
-        self.client.force_login(self.user2)
 
     def test_dataproduct_list_on_target_unauthorized(self, dp_mock):
         self.client.force_login(self.user2)
-        response = self.client.get(reverse('tom_targets:detail', kwargs={'pk': self.target.id}))
+        response = self.client.get(
+            reverse('tom_targets:tab', kwargs={'pk': self.target.id}),
+            {'tab': 'manage-data'},
+            HTTP_HX_REQUEST='true',
+        )
         self.assertNotContains(response, self.data_product.get_file_name())
 
     def test_dataproduct_list(self, dp_mock):
@@ -264,9 +274,12 @@ class TestViewsWithPermissions(TestCase):
             },
             follow=True
         )
+        self.assertRedirects(response, reverse('targets:detail', kwargs={'pk': self.target.id}))
+        tab_url = reverse('targets:tab', kwargs={'pk': self.target.id}) + '?tab=manage-data'
+        response = self.client.get(tab_url, HTTP_HX_REQUEST='true')
         self.assertContains(response, self.data_product.get_file_name())
         self.client.force_login(self.user2)
-        response = self.client.get(reverse('targets:detail', kwargs={'pk': self.target.id}))
+        response = self.client.get(tab_url, HTTP_HX_REQUEST='true')
         self.assertNotContains(response, self.data_product.get_file_name())
 
 

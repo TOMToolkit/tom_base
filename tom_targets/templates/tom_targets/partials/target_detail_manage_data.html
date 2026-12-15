@@ -1,0 +1,12 @@
+{% load dataproduct_extras dataservices_extras %}
+{% if user.is_authenticated %}
+  {% upload_dataproduct object %}
+{% endif %}
+{% if user.is_authenticated %}
+  <hr>
+  {% query_single_target_data_service object %}
+  <hr>
+  {% update_data_from_dataservice %}
+  <hr>
+{% endif %}
+{% dataproduct_list_for_target object %}
