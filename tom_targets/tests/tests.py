@@ -1856,6 +1856,13 @@ class TestTargetMerge(TestCase):
         target_merge(self.st1, self.st2)
         self.assertIn(self.st2.name, self.st1.names)
 
+    def test_merge_name_already_an_alias(self):
+        alias = self.st1.aliases.create(name=self.st2.name)
+
+        target_merge(self.st1, self.st2)
+
+        self.assertEqual(self.st1.aliases.get(name=self.st2.name), alias)
+
     def test_merge_remove_secondary_target(self):
         """
         Makes sure that after the merge there is no secondary target
@@ -1872,12 +1879,13 @@ class TestTargetMerge(TestCase):
         Makes sure that all of the aliases for the secondary target
         are now aliases for the primary target after the merge
         """
-        st2_names = self.st2.names
-        for name in st2_names:
-            self.assertNotIn(name, self.st1.names)
+        aliases = list(self.st2.aliases.all())
+
         target_merge(self.st1, self.st2)
-        for name in st2_names:
-            self.assertIn(name, self.st1.names)
+
+        for alias in aliases:
+            alias.refresh_from_db()
+            self.assertEqual(alias.target, self.st1)
 
     def test_merge_target_list(self):
         """
@@ -1967,6 +1975,56 @@ class TestTargetMerge(TestCase):
         # TODO: self.assertEqual(ReducedDatum.objects.filter(target=self.st1).count(), 2)
         for reduceddatum in st2_reduceddatums:
             self.assertIn(reduceddatum, ReducedDatum.objects.filter(target=self.st1))
+
+    def test_merge_duplicate_generic_reduced_datum(self):
+        fields = {'data_type': 'custom', 'value': {'measurement': 1}}
+        primary = ReducedDatum.objects.create(target=self.st1, **fields)
+        ReducedDatum.objects.create(target=self.st2, timestamp=primary.timestamp, **fields)
+        unique = ReducedDatum.objects.create(
+            target=self.st2, timestamp=primary.timestamp, data_type='custom', value={'measurement': 2}
+        )
+
+        target_merge(self.st1, self.st2)
+
+        self.assertQuerySetEqual(ReducedDatum.objects.filter(target=self.st1), [primary, unique], ordered=False)
+
+    def test_merge_duplicate_photometry(self):
+        primary = PhotometryReducedDatum.objects.create(target=self.st1, bandpass='g', brightness=10.5)
+        PhotometryReducedDatum.objects.create(
+            target=self.st2, bandpass='g', brightness=10.5, timestamp=primary.timestamp
+        )
+        unique = PhotometryReducedDatum.objects.create(
+            target=self.st2, bandpass='g', brightness=12, timestamp=primary.timestamp
+        )
+        secondary_pk = self.st2.pk
+
+        # Merging would result in a duplicate datum, so the merge should delete it
+        target_merge(self.st1, self.st2)
+        # secondary target is deleted
+        self.assertFalse(Target.objects.filter(pk=secondary_pk).exists())
+        # primary target has the unique datum
+        self.assertQuerySetEqual(
+            PhotometryReducedDatum.objects.filter(target=self.st1), [primary, unique], ordered=False
+        )
+
+    def test_merge_roll_back_on_nonunique_validation(self):
+        """
+        Test that when a validation error is raised because of the empty bandpass,
+        the merge rolls back. This isn't a validation because of uniqueness contraints,
+        so we shouldn't delete
+        """
+        PhotometryReducedDatum.objects.bulk_create([
+            PhotometryReducedDatum(target=self.st2, bandpass='', brightness=10.5)
+        ])
+        datum = PhotometryReducedDatum.objects.get(target=self.st2)
+
+        with self.assertRaises(ValidationError) as error:
+            target_merge(self.st1, self.st2)
+
+        self.assertIn('bandpass', error.exception.message_dict)
+        datum.refresh_from_db()
+        self.assertEqual(datum.target, self.st2)
+        self.assertNotIn(self.st2.name, self.st1.names)
 
     def test_merge_target_extras(self):
 

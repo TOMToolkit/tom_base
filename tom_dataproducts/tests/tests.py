@@ -82,7 +82,11 @@ class Views(TestCase):
         self.client.force_login(user)
 
     def test_dataproduct_list_on_target(self, dp_mock):
-        response = self.client.get(reverse('tom_targets:detail', kwargs={'pk': self.target.id}))
+        response = self.client.get(
+            reverse('tom_targets:tab', kwargs={'pk': self.target.id}),
+            {'tab': 'manage-data'},
+            HTTP_HX_REQUEST='true',
+        )
         self.assertContains(response, self.data_product.get_file_name())
 
     def test_get_dataproducts(self, dp_mock):
@@ -228,12 +232,18 @@ class TestViewsWithPermissions(TestCase):
 
     def test_dataproduct_list_on_target(self, dp_mock):
         response = self.client.get(reverse('tom_targets:detail', kwargs={'pk': self.target.id}))
+        tab_url = reverse('tom_targets:tab', kwargs={'pk': self.target.id}) + '?tab=manage-data'
+        self.assertContains(response, tab_url)
+        response = self.client.get(tab_url, HTTP_HX_REQUEST='true')
         self.assertContains(response, self.data_product.get_file_name())
-        self.client.force_login(self.user2)
 
     def test_dataproduct_list_on_target_unauthorized(self, dp_mock):
         self.client.force_login(self.user2)
-        response = self.client.get(reverse('tom_targets:detail', kwargs={'pk': self.target.id}))
+        response = self.client.get(
+            reverse('tom_targets:tab', kwargs={'pk': self.target.id}),
+            {'tab': 'manage-data'},
+            HTTP_HX_REQUEST='true',
+        )
         self.assertNotContains(response, self.data_product.get_file_name())
 
     def test_dataproduct_list(self, dp_mock):
@@ -264,9 +274,12 @@ class TestViewsWithPermissions(TestCase):
             },
             follow=True
         )
+        self.assertRedirects(response, reverse('targets:detail', kwargs={'pk': self.target.id}))
+        tab_url = reverse('targets:tab', kwargs={'pk': self.target.id}) + '?tab=manage-data'
+        response = self.client.get(tab_url, HTTP_HX_REQUEST='true')
         self.assertContains(response, self.data_product.get_file_name())
         self.client.force_login(self.user2)
-        response = self.client.get(reverse('targets:detail', kwargs={'pk': self.target.id}))
+        response = self.client.get(tab_url, HTTP_HX_REQUEST='true')
         self.assertNotContains(response, self.data_product.get_file_name())
 
 
@@ -636,6 +649,24 @@ class TestReducedDatumModel(TestCase):
             value=second_reduced_datum_value)
 
         self.assertEqual(2, ReducedDatum.objects.count())
+
+    def test_create_duplicate_generic_reduced_datum(self):
+        self.assertEqual(ReducedDatum.objects.count(), 1)
+        with self.assertRaisesMessage(ValidationError, 'ReducedDatum already exists'):
+            ReducedDatum.objects.create(
+                target=self.target,
+                data_type=self.data_type,
+                source_name='another_source',
+                timestamp=self.timestamp,
+                value=self.existing_reduced_datum_value,
+            )
+        self.assertEqual(ReducedDatum.objects.count(), 1)
+
+    def test_save_existing_generic_reduced_datum(self):
+        self.existing_reduced_datum.source_name = 'updated_source'
+        self.existing_reduced_datum.save(update_fields=['source_name'])
+        self.existing_reduced_datum.refresh_from_db()
+        self.assertEqual(self.existing_reduced_datum.source_name, 'updated_source')
 
     def test_create_reduced_datum_without_legacy_value(self):
         PhotometryReducedDatum.objects.create(

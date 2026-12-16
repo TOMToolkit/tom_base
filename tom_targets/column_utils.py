@@ -46,7 +46,7 @@ def default_target_columns(target_type=None):
 
     The legacy ``TARGET_LIST_COLUMNS`` setting is still supported for compatibility.
     """
-    target_type = target_type or settings.TARGET_TYPE
+    target_type = target_type or getattr(settings, 'TARGET_TYPE', 'SIDEREAL')
 
     if hasattr(settings, 'TARGET_LIST_COLUMNS'):
         return settings.TARGET_LIST_COLUMNS
@@ -57,7 +57,7 @@ def default_target_columns(target_type=None):
 
 
 def get_target_list_columns(user=None, target_type=None):
-    target_type = target_type or settings.TARGET_TYPE
+    target_type = target_type or getattr(settings, 'TARGET_TYPE', 'SIDEREAL')
     preferences = get_target_preferences(user)
     stored_columns = preferences.target_list_columns if preferences else None
 
