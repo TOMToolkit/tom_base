@@ -15,7 +15,7 @@ from django.urls import reverse
 from guardian.shortcuts import assign_perm
 
 from tom_targets.models import TargetName, Target
-from tom_targets.base_models import get_target_model_app_label
+from tom_targets.base_models import get_target_model_app_label, BaseTarget
 
 logger = logging.getLogger(__name__)
 
@@ -356,10 +356,14 @@ class DataService(ABC):
         else:
             target = self.create_target_from_query(target_result, **kwargs)
             extras = self.create_target_extras_from_query(target_result, **kwargs)
+            alias_list = target_result.get('aliases', []) or self.query_aliases(self.query_parameters,
+                                                                                target,
+                                                                                **kwargs)
+            aliases = self.create_aliases_from_query(alias_list, **kwargs)
 
             request = kwargs.get('request')
             try:
-                target.save(extras=extras)
+                target.save(extras=extras, names=aliases)
                 # Give the user access to the target they created
                 if request:
                     target.give_user_access(request.user)
@@ -368,9 +372,17 @@ class DataService(ABC):
                         assign_perm(f'{target_app_label}.view_target', group, target)
                         assign_perm(f'{target_app_label}.change_target', group, target)
                         assign_perm(f'{target_app_label}.delete_target', group, target)
-            except IntegrityError:
-                target = Target.objects.get(name=target.name)
-                if request:
+            except IntegrityError as e:
+                try:
+                    target = Target.objects.get(name=target.name)
+                except BaseTarget.DoesNotExist:
+                    for alias in alias_list:
+                        try:
+                            target = TargetName.objects.get(name=alias).target
+                            break
+                        except TargetName.DoesNotExist:
+                            target = None
+                if request and target:
                     message = f"""The target,
                                         <a href="{reverse('targets:detail', kwargs={'pk': target.id})}">
                                         {target.name}</a> already exists, any new data has been ingested.
@@ -378,13 +390,14 @@ class DataService(ABC):
                                                           urlencode(target.as_dict())}">create</a> a new target anyway.
                                         """
                     messages.warning(request, mark_safe(message))
-                else:
+                elif target:
                     logger.warning(f"The target, {target.name}, already exists. Any new data will be ingested.")
-            # Save Aliases
-            alias_list = target_result.get('aliases', []) or self.query_aliases(self.query_parameters,
-                                                                                target,
-                                                                                **kwargs)
-            self.to_aliases(target, alias_list)
+                elif request:
+                    message = f"Something went wrong while trying to save the target: {e}"
+                    messages.warning(request, mark_safe(message))
+                else:
+                    logger.warning(f"Something went wrong while trying to save the target: {e}")
+
             return target
 
     def create_target_from_query(self, target_result, **kwargs):
@@ -418,7 +431,7 @@ class DataService(ABC):
             try:
                 alias.full_clean()
                 alias.save()
-            except ValidationError:
+            except (ValidationError, IntegrityError):
                 pass
         return new_aliases
 
