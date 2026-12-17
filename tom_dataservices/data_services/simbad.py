@@ -11,7 +11,7 @@ from tom_targets.models import Target, TargetName
 from astroquery.simbad import Simbad
 from astroquery.simbad import conf as simbad_conf
 from astropy.table import Table
-from pyvo.dal.exceptions import DALServiceError
+from pyvo.dal.exceptions import DALAccessError
 
 logger = logging.getLogger(__name__)
 # logger.setLevel(logging.DEBUG)
@@ -24,8 +24,11 @@ class SimbadDataService(DataService):
     https://astroquery.readthedocs.io/en/latest/simbad/simbad.html.
     """
     name = 'Simbad'
+    # SIMBAD mirrors in the order they are tried. The IDIA mirror is not one of the servers astroquery knows about,
+    # but it has been the most reliable.
+    servers = ['simbad.idia.ac.za', *simbad_conf.servers_list]
     # SIMBAD Servers are mirrors of each other, so if a server is working, we want to keep using it.
-    current_server = simbad_conf.server
+    current_server = servers[0]
     # When we get a working instance, we want to store it to be used again rather than making a new one.
     simbad_instances = {}  # e.g. {'simbad.harvard.edu': <astroquery.simbad.core.SimbadClass object at 0x7f92a1941f70>}
 
@@ -35,6 +38,9 @@ class SimbadDataService(DataService):
         """
         if server not in SimbadDataService.simbad_instances:
             self.simbad = Simbad()
+            # astroquery refuses to use a server that is not in its own list.
+            if server not in simbad_conf.servers_list:
+                simbad_conf.servers_list.append(server)
             self.simbad.server = server
             # Prevent long hangs if a server is down.
             self.simbad._session.request = functools.partial(self.simbad._session.request, timeout=(5, 10))
@@ -68,7 +74,7 @@ class SimbadDataService(DataService):
         catalog_data = None
 
         # Start with the current server, then cycle through listed servers until we find a working one.
-        servers = simbad_conf.servers_list
+        servers = self.servers
         start = servers.index(SimbadDataService.current_server)
         failed_servers = []
         for server in servers[start:] + servers[:start]:
@@ -78,7 +84,8 @@ class SimbadDataService(DataService):
                 logger.debug(f'SIMBAD.query_service.catalog_data{catalog_data}')
                 SimbadDataService.current_server = server
                 break
-            except (DALServiceError) as e:
+            # A server can be unreachable (DALServiceError) or answer that it is too busy (DALQueryError).
+            except DALAccessError as e:
                 failed_servers.append(server)
                 logger.warning(f'SIMBAD server {server} is unavailable: {e}')
                 continue
