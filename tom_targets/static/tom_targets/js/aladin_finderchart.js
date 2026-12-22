@@ -7,10 +7,16 @@
       aladin = A.aladin('#aladin-lite-div', {
         survey: 'P/DSS2/color',
         fov: 10 / 60,
+        showFov: true,
         showReticle: false,
         target: String(targetRa) + ' ' + String(targetDec),
         showGotoControl: false,
-        showZoomControl: true
+        showZoomControl: false,
+        showLayersControl: false,
+        showFrameControl: false,
+        showProjectionControl: false,
+        showFullscreenControl: false,
+        showShareControl: true
       });
 
       aladin.on('positionChanged', function () {
@@ -20,6 +26,27 @@
       aladin.on('zoomChanged', function () {
         annotateChart(targetRa, targetDec);
       });
+     const cameraSVG = `
+        <svg class="custom-cam-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block; margin:auto;">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+            <circle cx="12" cy="13" r="4"/>
+        </svg>
+    `;
+
+    const applyCameraIcon = () => {
+        const btn = document.querySelector('#aladin-lite-div .aladin-share-control button') 
+                 || document.querySelector('#aladin-lite-div .aladin-share-control');
+        if (btn && !btn.querySelector('.custom-cam-icon')) {
+            btn.title = 'Capture view';
+            btn.innerHTML = cameraSVG;
+        }
+    };
+
+    // Apply immediately and watch for Aladin re-rendering the button on click
+    const container = document.getElementById('aladin-lite-div');
+    const observer = new MutationObserver(applyCameraIcon);
+    observer.observe(container, { childList: true, subtree: true });
+    applyCameraIcon();
     });
 
     function getScaleBarFromForm() {
@@ -81,12 +108,6 @@
       layer.add(new Text(compassEastArmPix[0] - compassTextSpacing, compassEastArmPix[1], 'E', {color: color, align: 'end', baseline: 'middle'}));
     }
 
-    function downloadImage() {
-      // Update the data that the link that was clicked will download
-      document.getElementById('download-chart').setAttribute('href', aladin.getViewDataURL());
-      return true;
-    }
-
     var Text = (function () {
       // The AladinLite API does not provide a way to draw arbitrary text at an arbitrary location in an overlay layer.
       // This implements the methods necessary to do so when provided as an input to layer.add(). This approach was
@@ -123,10 +144,6 @@
 
     document.getElementById('update-finderchart').addEventListener('click', function () {
       annotateChart(targetRa, targetDec);
-    });
-
-    document.getElementById('download-chart').addEventListener('click', function () {
-      downloadImage();
     });
   }
 
