@@ -6,11 +6,11 @@
     A.init.then(() => {
       aladin = A.aladin('#aladin-lite-div', {
         survey: 'P/DSS2/color',
-        fov: getFovAsDegreesFromForm(),
+        fov: 10 / 60,
         showReticle: false,
         target: String(targetRa) + ' ' + String(targetDec),
         showGotoControl: false,
-        showZoomControl: false
+        showZoomControl: true
       });
 
       aladin.on('positionChanged', function () {
@@ -33,18 +33,6 @@
       const label = String(size) + ' ' + units;
       const sizeAsDegrees = toDegrees(size, units);
       return {size: size, units: units, label: label, sizeAsDegrees: sizeAsDegrees};
-    }
-
-    function getFovAsDegreesFromForm() {
-      const fovInput = document.getElementById('fov');
-      const fovUnitsSelect = document.getElementById('fov-units-select');
-      const fov = Number(fovInput.value);
-      const units = fovUnitsSelect.value;
-      let fovAsDegrees;
-      if (fov >= 0) {
-        fovAsDegrees = toDegrees(fov, units);
-      }
-      return fovAsDegrees;
     }
 
     function toDegrees(value, units) {
@@ -99,14 +87,6 @@
       return true;
     }
 
-    function updateFromForm(ra, dec) {
-      const fov = getFovAsDegreesFromForm();
-      if (fov !== undefined) {
-        aladin.setFov(fov);
-        annotateChart(ra, dec);
-      }
-    }
-
     var Text = (function () {
       // The AladinLite API does not provide a way to draw arbitrary text at an arbitrary location in an overlay layer.
       // This implements the methods necessary to do so when provided as an input to layer.add(). This approach was
@@ -142,7 +122,7 @@
     })();
 
     document.getElementById('update-finderchart').addEventListener('click', function () {
-      updateFromForm(targetRa, targetDec);
+      annotateChart(targetRa, targetDec);
     });
 
     document.getElementById('download-chart').addEventListener('click', function () {
