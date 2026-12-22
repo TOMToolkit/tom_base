@@ -15,3 +15,10 @@ dl {
 span.featured {
   pointer-events: none;
 }
+
+/** Hide Aladin Lite status bar and messages **/
+#aladin-lite-div .aladin-status-bar,
+#aladin-lite-div .aladin-message,
+#aladin-lite-div .aladin-box.aladin-message {
+  display: none !important;
+}
