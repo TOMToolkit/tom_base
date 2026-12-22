@@ -140,8 +140,7 @@
 {% endblock %}
 {% block extra_javascript %}
 {% if object.type == 'SIDEREAL' %}
-<link rel="stylesheet" href="//aladin.u-strasbg.fr/AladinLite/api/v2/latest/aladin.min.css">
 <script src="//aladin.cds.unistra.fr/AladinLite/api/v3/3.8.2/aladin.js" charset="utf-8" defer></script>
-<script src="{% static 'tom_targets/js/aladin_finderchart.js' %}" defer></script>
+<script src="{% static 'tom_targets/js/aladin_finderchart.js' %}?v=3" defer></script>
 {% endif %}
 {% endblock %}
