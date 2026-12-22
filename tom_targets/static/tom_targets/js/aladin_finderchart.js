@@ -16,7 +16,8 @@
         showFrameControl: false,
         showProjectionControl: false,
         showFullscreenControl: false,
-        showShareControl: true
+        showShareControl: true,
+        showFrame: false
       });
 
       aladin.on('positionChanged', function () {
