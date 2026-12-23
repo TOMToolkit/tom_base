@@ -11,7 +11,7 @@
         showReticle: false,
         target: String(targetRa) + ' ' + String(targetDec),
         showGotoControl: false,
-        showZoomControl: false,
+        showZoomControl: true,
         showLayersControl: false,
         showFrameControl: false,
         showProjectionControl: false,
@@ -19,6 +19,7 @@
         showShareControl: true,
         showFrame: false
       });
+      document.getElementById('aladin-spinner')?.remove();
 
       aladin.on('positionChanged', function () {
         annotateChart(targetRa, targetDec);
